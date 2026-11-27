@@ -30,6 +30,10 @@ class ReminderService : Service() {
     private val dateFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
     private var isChecking = false
     private var notificationCreated = false
+    private var lastAlertTime: Long = 0
+    
+    // Cooldown minimum entre deux rappels (30 secondes)
+    private val MIN_ALERT_INTERVAL = 30 * 1000L
 
     private val checkRunnable = object : Runnable {
         override fun run() {
@@ -49,29 +53,12 @@ class ReminderService : Service() {
         prefs = getSharedPreferences("ReminderPrefs", MODE_PRIVATE)
         createNotificationChannel()
         
-        // Initialiser les timestamps au moment du démarrage
-        // Ainsi, seuls les SMS/Appels reçus APRÈS ce moment déclencheront une alerte
-        initializeTimestamps()
-        
         if (!notificationCreated) {
             startForeground(1, buildNotification("Démarrage..."))
             notificationCreated = true
         }
         
         Log.d("ReminderService", "🚀 Service créé et démarré")
-    }
-
-    private fun initializeTimestamps() {
-        val currentSmsTime = getLatestUnreadSmsTime()
-        val currentCallTime = getLatestMissedCallTime()
-        
-        // Sauvegarder les timestamps actuels comme "déjà vus"
-        prefs.edit()
-            .putLong("last_seen_sms", currentSmsTime)
-            .putLong("last_seen_call", currentCallTime)
-            .apply()
-        
-        Log.d("ReminderService", "📊 Timestamps initialisés: SMS=$currentSmsTime | Call=$currentCallTime")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -92,87 +79,77 @@ class ReminderService : Service() {
         val currentTime = dateFormat.format(Date())
         updateNotificationSilently(currentTime)
         
-        val lastSeenSms = prefs.getLong("last_seen_sms", 0)
-        val lastSeenCall = prefs.getLong("last_seen_call", 0)
+        val now = System.currentTimeMillis()
+        val hasUnreadSms = hasUnreadSms()
+        val hasMissedCall = hasMissedCall()
         
-        val currentSmsTime = getLatestUnreadSmsTime()
-        val currentCallTime = getLatestMissedCallTime()
+        Log.d("ReminderService", "🔍 Check: SMS=$hasUnreadSms | Call=$hasMissedCall | LastAlert=${now - lastAlertTime}ms ago")
         
-        Log.d("ReminderService", "🔍 Check: SMS last=$lastSeenSms current=$currentSmsTime | Call last=$lastSeenCall current=$currentCallTime")
-        
-        val hasNewSms = currentSmsTime > lastSeenSms && currentSmsTime > 0
-        val hasNewCall = currentCallTime > lastSeenCall && currentCallTime > 0
-        
-        if (hasNewSms || hasNewCall) {
-            val alertType = when {
-                hasNewSms && hasNewCall -> "SMS & Appel"
-                hasNewSms -> "Nouveau SMS"
-                else -> "Appel Manqué"
+        if (hasUnreadSms || hasMissedCall) {
+            // Respecter le cooldown minimum
+            if (now - lastAlertTime >= MIN_ALERT_INTERVAL) {
+                val alertType = when {
+                    hasUnreadSms && hasMissedCall -> "SMS & Appel"
+                    hasUnreadSms -> "Nouveau SMS"
+                    else -> "Appel Manqué"
+                }
+                
+                lastAlertTime = now
+                Log.d("ReminderService", "🔔 RAPPEL DÉCLENCHE: $alertType")
+                playAlertSound(alertType)
+            } else {
+                Log.d("ReminderService", "⏳ Cooldown actif, attente...")
             }
-            
-            val editor = prefs.edit()
-            if (hasNewSms) editor.putLong("last_seen_sms", currentSmsTime)
-            if (hasNewCall) editor.putLong("last_seen_call", currentCallTime)
-            editor.apply()
-            
-            Log.d("ReminderService", "🔔 ALERTE DÉCLENCHEE: $alertType")
-            playAlertSound(alertType)
         } else {
-            Log.d("ReminderService", "✅ Rien de nouveau (silence)")
+            Log.d("ReminderService", "✅ Rien à rappeler (silence)")
             if (currentRingtone?.isPlaying == true) {
                 currentRingtone?.stop()
             }
         }
     }
 
-    private fun getLatestUnreadSmsTime(): Long {
+    private fun hasUnreadSms(): Boolean {
         return try {
             val cursor = contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms.DATE, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
                 "${Telephony.Sms.READ} = 0",
                 null,
                 "${Telephony.Sms.DATE} DESC"
             )
-            var latestTime = 0L
-            if (cursor != null && cursor.moveToFirst()) {
-                latestTime = cursor.getLong(0)
+            val hasUnread = cursor != null && cursor.count > 0
+            if (hasUnread && cursor.moveToFirst()) {
                 val address = cursor.getString(1) ?: "Inconnu"
                 val body = cursor.getString(2) ?: ""
-                Log.d("ReminderService", "📱 SMS TROUVÉ: De='$address' | Message='${body.take(40)}...' | Date=$latestTime")
-            } else {
-                Log.d("ReminderService", "❌ Aucun SMS non lu trouvé")
+                Log.d("ReminderService", "📱 SMS NON LU: De='$address' | Message='${body.take(40)}...'")
             }
             cursor?.close()
-            latestTime
+            hasUnread
         } catch (e: Exception) { 
             Log.e("ReminderService", "❌ Erreur requête SMS: ${e.message}", e)
-            0L
+            false
         }
     }
 
-    private fun getLatestMissedCallTime(): Long {
+    private fun hasMissedCall(): Boolean {
         return try {
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.DATE, CallLog.Calls.NUMBER),
+                arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER),
                 "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE} AND ${CallLog.Calls.NEW} = 1",
                 null,
                 "${CallLog.Calls.DATE} DESC"
             )
-            var latestTime = 0L
-            if (cursor != null && cursor.moveToFirst()) {
-                latestTime = cursor.getLong(0)
+            val hasMissed = cursor != null && cursor.count > 0
+            if (hasMissed && cursor.moveToFirst()) {
                 val number = cursor.getString(1) ?: "Inconnu"
-                Log.d("ReminderService", "📞 APPEL TROUVÉ: Numéro='$number' | Date=$latestTime")
-            } else {
-                Log.d("ReminderService", "❌ Aucun appel manqué trouvé")
+                Log.d("ReminderService", "📞 APPEL MANQUÉ: Numéro='$number'")
             }
             cursor?.close()
-            latestTime
+            hasMissed
         } catch (e: Exception) { 
             Log.e("ReminderService", "❌ Erreur requête Appels: ${e.message}", e)
-            0L
+            false
         }
     }
 
