@@ -17,6 +17,7 @@ import android.os.Vibrator
 import android.provider.CallLog
 import android.provider.Telephony
 import android.util.Log
+import android.widget.Toast
 import com.example.reminder.R
 import java.text.SimpleDateFormat
 import java.util.*
@@ -28,7 +29,7 @@ class ReminderService : Service() {
     private lateinit var prefs: SharedPreferences
     private var currentRingtone: Ringtone? = null
     private val dateFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val twoHoursAgo = System.currentTimeMillis() - (2 * 60 * 60 * 1000) // 2 heures
+    private val twoHoursAgo = System.currentTimeMillis() - (2 * 60 * 60 * 1000)
 
     private val contentObserver = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) {
@@ -86,7 +87,6 @@ class ReminderService : Service() {
 
     private fun hasUnreadSms(): Boolean {
         return try {
-            // Filtre strict : SMS de la boîte de réception, non lus, ET reçus dans les dernières 2h
             val cursor = contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
                 arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
@@ -105,7 +105,6 @@ class ReminderService : Service() {
 
     private fun hasRecentMissedCall(): Boolean {
         return try {
-            // Filtre strict : Appels manqués, non vus (new=1), ET des dernières 2h
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
                 arrayOf(CallLog.Calls.TYPE, CallLog.Calls.NEW, CallLog.Calls.DATE),
@@ -125,8 +124,24 @@ class ReminderService : Service() {
     private fun playAlertSound() {
         try {
             currentRingtone?.stop()
+            
+            // Récupération de l'URI sauvegardée
             val uriString = prefs.getString("ringtone_uri", null)
-            val uri = if (uriString != null) Uri.parse(uriString) else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            Log.d("ReminderService", "URI sauvegardée: $uriString")
+            
+            val uri = if (uriString != null && uriString.isNotEmpty()) {
+                Uri.parse(uriString)
+            } else {
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            }
+            
+            Log.d("ReminderService", "URI utilisée pour le son: $uri")
+            
+            // Affichage d'un toast pour voir visuellement quelle URI est jouée
+            handler.post {
+                Toast.makeText(this, "🔔 Son: ${uri.lastPathSegment}", Toast.LENGTH_LONG).show()
+            }
+            
             currentRingtone = RingtoneManager.getRingtone(applicationContext, uri)
             currentRingtone?.play()
             
@@ -138,7 +153,10 @@ class ReminderService : Service() {
                 vibrator?.vibrate(1000)
             }
         } catch (e: Exception) { 
-            Log.e("ReminderService", "Erreur son/vibration", e) 
+            Log.e("ReminderService", "Erreur son/vibration", e)
+            handler.post {
+                Toast.makeText(this, "❌ Erreur: ${e.message}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
