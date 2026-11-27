@@ -29,6 +29,9 @@ class ReminderService : Service() {
     private var currentRingtone: Ringtone? = null
     private val dateFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
     private var isChecking = false
+    
+    // Filtre temporel : 4 heures
+    private val FOUR_HOURS_MS = 4 * 60 * 60 * 1000L
 
     private val checkRunnable = object : Runnable {
         override fun run() {
@@ -102,12 +105,14 @@ class ReminderService : Service() {
 
     private fun getLatestUnreadSmsTime(): Long {
         return try {
-            // On demande maintenant l'adresse (expéditeur) et le corps du message
+            val fourHoursAgo = System.currentTimeMillis() - FOUR_HOURS_MS
+            
+            // Filtre : SMS non lus ET reçus dans les 4 dernières heures
             val cursor = contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 arrayOf(Telephony.Sms.DATE, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
-                "${Telephony.Sms.READ} = 0",
-                null,
+                "${Telephony.Sms.READ} = 0 AND ${Telephony.Sms.DATE} > ?",
+                arrayOf(fourHoursAgo.toString()),
                 "${Telephony.Sms.DATE} DESC"
             )
             var latestTime = 0L
@@ -115,8 +120,7 @@ class ReminderService : Service() {
                 latestTime = cursor.getLong(0)
                 val address = cursor.getString(1) ?: "Inconnu"
                 val body = cursor.getString(2) ?: ""
-                // On affiche les 40 premiers caractères du message pour l'identifier
-                Log.d("ReminderService", "🔍 SMS FANTÔME DÉTECTÉ: De='$address' | Message='${body.take(40)}...'")
+                Log.d("ReminderService", "🔍 SMS RÉCENT DÉTECTÉ: De='$address' | Message='${body.take(40)}...'")
             }
             cursor?.close()
             latestTime
@@ -128,18 +132,21 @@ class ReminderService : Service() {
 
     private fun getLatestMissedCallTime(): Long {
         return try {
+            val fourHoursAgo = System.currentTimeMillis() - FOUR_HOURS_MS
+            
+            // Filtre : Appels manqués non vus ET des 4 dernières heures
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
                 arrayOf(CallLog.Calls.DATE, CallLog.Calls.NUMBER),
-                "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE} AND ${CallLog.Calls.NEW} = 1",
-                null,
+                "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE} AND ${CallLog.Calls.NEW} = 1 AND ${CallLog.Calls.DATE} > ?",
+                arrayOf(fourHoursAgo.toString()),
                 "${CallLog.Calls.DATE} DESC"
             )
             var latestTime = 0L
             if (cursor != null && cursor.moveToFirst()) {
                 latestTime = cursor.getLong(0)
                 val number = cursor.getString(1) ?: "Inconnu"
-                Log.d("ReminderService", "🔍 APPEL FANTÔME DÉTECTÉ: Numéro='$number'")
+                Log.d("ReminderService", "🔍 APPEL RÉCENT DÉTECTÉ: Numéro='$number'")
             }
             cursor?.close()
             latestTime
