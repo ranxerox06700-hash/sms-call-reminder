@@ -87,12 +87,13 @@ class ReminderService : Service() {
 
     private fun hasUnreadSms(): Boolean {
         return try {
+            // Requête SANS LIMIT - on compte simplement les résultats
             val cursor = contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
+                arrayOf(Telephony.Sms._ID),
                 "type = 1 AND read = 0 AND date > ?",
                 arrayOf(twoHoursAgo.toString()),
-                "date DESC LIMIT 1"
+                null // Pas de tri, pas de LIMIT
             )
             val count = cursor?.count ?: 0
             cursor?.close()
@@ -105,16 +106,17 @@ class ReminderService : Service() {
 
     private fun hasRecentMissedCall(): Boolean {
         return try {
+            // Requête SANS LIMIT - on compte simplement les résultats
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.TYPE, CallLog.Calls.NEW, CallLog.Calls.DATE),
+                arrayOf(CallLog.Calls._ID),
                 "type = 3 AND new = 1 AND date > ?",
                 arrayOf(twoHoursAgo.toString()),
-                "date DESC LIMIT 1"
+                null // Pas de tri, pas de LIMIT
             )
-            val found = cursor != null && cursor.moveToFirst()
+            val count = cursor?.count ?: 0
             cursor?.close()
-            found
+            count > 0
         } catch (e: SecurityException) { 
             Log.e("ReminderService", "Erreur permission appels", e)
             false 
@@ -125,7 +127,6 @@ class ReminderService : Service() {
         try {
             currentRingtone?.stop()
             
-            // Récupération de l'URI sauvegardée
             val uriString = prefs.getString("ringtone_uri", null)
             Log.d("ReminderService", "URI sauvegardée: $uriString")
             
@@ -135,11 +136,10 @@ class ReminderService : Service() {
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             }
             
-            Log.d("ReminderService", "URI utilisée pour le son: $uri")
+            Log.d("ReminderService", "URI utilisée: $uri")
             
-            // Affichage d'un toast pour voir visuellement quelle URI est jouée
             handler.post {
-                Toast.makeText(this, "🔔 Son: ${uri.lastPathSegment}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Son: ${uri.lastPathSegment}", Toast.LENGTH_LONG).show()
             }
             
             currentRingtone = RingtoneManager.getRingtone(applicationContext, uri)
@@ -155,7 +155,7 @@ class ReminderService : Service() {
         } catch (e: Exception) { 
             Log.e("ReminderService", "Erreur son/vibration", e)
             handler.post {
-                Toast.makeText(this, "❌ Erreur: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Erreur: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
