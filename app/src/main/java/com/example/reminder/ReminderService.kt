@@ -30,11 +30,14 @@ class ReminderService : Service() {
     private var currentRingtone: Ringtone? = null
     private val dateFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
     
-    // Mémorisation des derniers événements vus
+    // Variables de suivi
     private var lastSeenSmsTime: Long = 0
     private var lastSeenCallTime: Long = 0
     private var lastAlertTime: Long = 0
-    private val MIN_ALERT_INTERVAL = 30 * 1000L
+    
+    // Configuration stricte
+    private val GRACE_PERIOD_MS = 5 * 60 * 1000L // Ignorer les événements de plus de 5 min au démarrage
+    private val MIN_ALERT_INTERVAL_MS = 45 * 1000L // Cooldown entre deux rappels
 
     private val contentObserver = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) {
@@ -55,29 +58,35 @@ class ReminderService : Service() {
     private fun checkAndAlert() {
         val now = System.currentTimeMillis()
         
-        if (now - lastAlertTime < MIN_ALERT_INTERVAL) return
+        // 1. Respecter le cooldown minimum
+        if (now - lastAlertTime < MIN_ALERT_INTERVAL_MS) return
         
+        // 2. Récupérer les derniers événements
         val newSmsTime = getLatestUnreadSmsTime()
         val newCallTime = getLatestMissedCallTime()
         
-        val hasNewSms = newSmsTime > lastSeenSmsTime && newSmsTime > 0
-        val hasNewCall = newCallTime > lastSeenCallTime && newCallTime > 0
+        // 3. Déterminer si c'est VRAIMENT nouveau
+        val hasNewSms = newSmsTime > lastSeenSmsTime && newSmsTime > (now - GRACE_PERIOD_MS)
+        val hasNewCall = newCallTime > lastSeenCallTime && newCallTime > (now - GRACE_PERIOD_MS)
         
         if (hasNewSms || hasNewCall) {
-            // Déterminer ce qui a déclenché le rappel
             val alertType = when {
-                hasNewSms && hasNewCall -> "SMS et Appel"
-                hasNewSms -> "SMS"
-                else -> "Appel"
+                hasNewSms && hasNewCall -> "SMS & Appel"
+                hasNewSms -> "Nouveau SMS"
+                else -> "Appel Manqué"
             }
             
-            lastSeenSmsTime = maxOf(lastSeenSmsTime, newSmsTime)
-            lastSeenCallTime = maxOf(lastSeenCallTime, newCallTime)
+            // Mise à jour des marqueurs
+            if (hasNewSms) lastSeenSmsTime = newSmsTime
+            if (hasNewCall) lastSeenCallTime = newCallTime
             lastAlertTime = now
             
             playAlertSound(alertType)
-        } else if (newSmsTime == 0L && newCallTime == 0L) {
-            currentRingtone?.stop()
+        } else {
+            // Si rien de nouveau, on s'assure que le son est coupé
+            if (currentRingtone?.isPlaying == true) {
+                currentRingtone?.stop()
+            }
         }
     }
 
@@ -87,12 +96,14 @@ class ReminderService : Service() {
         super.onCreate()
         prefs = getSharedPreferences("ReminderPrefs", MODE_PRIVATE)
         
-        lastSeenSmsTime = prefs.getLong("last_seen_sms", 0)
-        lastSeenCallTime = prefs.getLong("last_seen_call", 0)
+        // Initialisation propre : ignorer tout ce qui est ancien
+        val now = System.currentTimeMillis()
+        lastSeenSmsTime = now 
+        lastSeenCallTime = now
         
         createNotificationChannel()
-        updateNotification("Démarrage...")
-        startForeground(1, buildNotification("Démarrage..."))
+        updateNotification("Initialisation...")
+        startForeground(1, buildNotification("Initialisation..."))
 
         contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, contentObserver)
         contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, contentObserver)
@@ -109,11 +120,6 @@ class ReminderService : Service() {
         handler.removeCallbacks(checkRunnable)
         currentRingtone?.stop()
         contentResolver.unregisterContentObserver(contentObserver)
-        
-        prefs.edit()
-            .putLong("last_seen_sms", lastSeenSmsTime)
-            .putLong("last_seen_call", lastSeenCallTime)
-            .apply()
     }
 
     private fun getLatestUnreadSmsTime(): Long {
@@ -131,15 +137,14 @@ class ReminderService : Service() {
             }
             cursor?.close()
             latestTime
-        } catch (e: SecurityException) { 
-            Log.e("ReminderService", "Erreur permission SMS", e)
+        } catch (e: Exception) { 
+            Log.e("ReminderService", "Erreur requête SMS", e)
             0L
         }
     }
 
     private fun getLatestMissedCallTime(): Long {
         return try {
-            // Requête pour les appels manqués NON VUS (new = 1)
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
                 arrayOf(CallLog.Calls.DATE, CallLog.Calls.NEW),
@@ -150,14 +155,14 @@ class ReminderService : Service() {
             var latestTime = 0L
             if (cursor != null && cursor.moveToFirst()) {
                 val isNew = cursor.getInt(1)
-                if (isNew == 1) { // new = 1 signifie "non vu"
+                if (isNew == 1) {
                     latestTime = cursor.getLong(0)
                 }
             }
             cursor?.close()
             latestTime
-        } catch (e: SecurityException) { 
-            Log.e("ReminderService", "Erreur permission appels", e)
+        } catch (e: Exception) { 
+            Log.e("ReminderService", "Erreur requête Appels", e)
             0L
         }
     }
@@ -178,17 +183,17 @@ class ReminderService : Service() {
             
             val vibrator = getSystemService(Vibrator::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator?.vibrate(VibrationEffect.createOneShot(1000, VibrationEffect.DEFAULT_AMPLITUDE))
+                vibrator?.vibrate(VibrationEffect.createOneShot(800, VibrationEffect.DEFAULT_AMPLITUDE))
             } else {
                 @Suppress("DEPRECATION")
-                vibrator?.vibrate(1000)
+                vibrator?.vibrate(800)
             }
             
             handler.post {
-                Toast.makeText(this, "🔔 Rappel : $alertType manqué !", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "🔔 $alertType !", Toast.LENGTH_LONG).show()
             }
         } catch (e: Exception) { 
-            Log.e("ReminderService", "Erreur son/vibration", e)
+            Log.e("ReminderService", "Erreur lecture son", e)
         }
     }
 
@@ -211,8 +216,8 @@ class ReminderService : Service() {
         } else { Notification.Builder(this) }
         
         return builder
-            .setContentTitle("Rappel Actif")
-            .setContentText("Dernière vérification : $time")
+            .setContentTitle("Surveillance Active")
+            .setContentText("Dernière vérif : $time")
             .setSmallIcon(R.drawable.ic_bell)
             .setOngoing(true)
             .build()
