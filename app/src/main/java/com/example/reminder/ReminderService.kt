@@ -4,7 +4,6 @@ import android.app.*
 import android.content.ContentResolver
 import android.content.Intent
 import android.content.SharedPreferences
-import android.database.ContentObserver
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
@@ -33,16 +32,7 @@ class ReminderService : Service() {
     private var notificationCreated = false
     private var lastAlertTime: Long = 0
     
-    private val MIN_ALERT_INTERVAL = 30 * 1000L
-
-    // Observateur pour détecter quand l'utilisateur lit les SMS
-    private val smsObserver = object : ContentObserver(handler) {
-        override fun onChange(selfChange: Boolean) {
-            super.onChange(selfChange)
-            // Quand un SMS change (lu/supprimé), on vérifie s'il y en a encore des non lus
-            checkIfShouldStopAlert()
-        }
-    }
+    private val MIN_ALERT_INTERVAL = 30 * 1000L // 30 secondes entre deux sons
 
     private val checkRunnable = object : Runnable {
         override fun run() {
@@ -67,19 +57,12 @@ class ReminderService : Service() {
             notificationCreated = true
         }
         
-        // Observer les changements de SMS pour détecter quand ils sont lus
-        contentResolver.registerContentObserver(
-            Telephony.Sms.CONTENT_URI, 
-            true, 
-            smsObserver
-        )
-        
         Log.d("ReminderService", "🚀 Service créé et démarré")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         intervalMillis = prefs.getInt("interval", 1) * 60 * 1000L
-        Log.d("ReminderService", "⏱️ Intervalle configuré : ${intervalMillis/1000} secondes")
+        Log.d("ReminderService", "⏱️ Intervalle : ${intervalMillis/1000}s")
         handler.post(checkRunnable)
         return START_STICKY
     }
@@ -88,7 +71,6 @@ class ReminderService : Service() {
         super.onDestroy()
         handler.removeCallbacks(checkRunnable)
         currentRingtone?.stop()
-        contentResolver.unregisterContentObserver(smsObserver)
         Log.d("ReminderService", "🛑 Service arrêté")
     }
 
@@ -97,65 +79,29 @@ class ReminderService : Service() {
         updateNotificationSilently(currentTime)
         
         val now = System.currentTimeMillis()
+        val hasUnread = hasUnreadSms() || hasMissedCall()
         
-        // Lire les timestamps des récepteurs
-        val lastReceivedSms = prefs.getLong("last_received_sms", 0)
-        val lastMissedCall = prefs.getLong("last_missed_call", 0)
-        val lastSeenSms = prefs.getLong("last_seen_sms", 0)
-        val lastSeenCall = prefs.getLong("last_seen_call", 0)
+        Log.d("ReminderService", "🔍 Vérification: Quelque chose à rappeler ? $hasUnread")
         
-        val hasNewSms = lastReceivedSms > lastSeenSms && lastReceivedSms > 0
-        val hasNewCall = lastMissedCall > lastSeenCall && lastMissedCall > 0
-        
-        Log.d("ReminderService", "🔍 Check: SMS reçu=$lastReceivedSms vu=$lastSeenSms | Appel manqué=$lastMissedCall vu=$lastSeenCall")
-        
-        if (hasNewSms || hasNewCall) {
+        if (hasUnread) {
             if (now - lastAlertTime >= MIN_ALERT_INTERVAL) {
-                val alertType = when {
-                    hasNewSms && hasNewCall -> "SMS & Appel"
-                    hasNewSms -> "Nouveau SMS"
-                    else -> "Appel Manqué"
-                }
-                
                 lastAlertTime = now
-                Log.d("ReminderService", "🔔 RAPPEL DÉCLENCHE: $alertType")
-                playAlertSound(alertType)
+                Log.d("ReminderService", "🔔 RAPPEL DÉCLENCHE !")
+                playAlertSound()
             } else {
                 Log.d("ReminderService", "⏳ Cooldown actif")
             }
         } else {
-            Log.d("ReminderService", "✅ Rien à rappeler")
+            Log.d("ReminderService", "✅ Rien à rappeler (silence)")
             if (currentRingtone?.isPlaying == true) {
                 currentRingtone?.stop()
             }
         }
     }
 
-    private fun checkIfShouldStopAlert() {
-        // Vérifier s'il reste des SMS non lus
-        val hasUnread = hasUnreadSmsNow()
-        val hasUnseenCall = hasUnseenMissedCallNow()
-        
-        Log.d("ReminderService", "👀 Vérif lecture: SMS=$hasUnread | Appel=$hasUnseenCall")
-        
-        if (!hasUnread && !hasUnseenCall) {
-            // Plus rien à rappeler, on met à jour les timestamps "vus"
-            val now = System.currentTimeMillis()
-            val lastReceivedSms = prefs.getLong("last_received_sms", 0)
-            val lastMissedCall = prefs.getLong("last_missed_call", 0)
-            
-            prefs.edit()
-                .putLong("last_seen_sms", lastReceivedSms)
-                .putLong("last_seen_call", lastMissedCall)
-                .apply()
-            
-            currentRingtone?.stop()
-            Log.d("ReminderService", "🛑 Tout lu, arrêt des rappels")
-        }
-    }
-
-    private fun hasUnreadSmsNow(): Boolean {
+    private fun hasUnreadSms(): Boolean {
         return try {
+            // REQUÊTE PROUVÉE : Telephony.Sms.Inbox.CONTENT_URI
             val cursor = contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 arrayOf(Telephony.Sms._ID),
@@ -165,14 +111,18 @@ class ReminderService : Service() {
             )
             val count = cursor?.count ?: 0
             cursor?.close()
+            
+            if (count > 0) {
+                Log.d("ReminderService", "📱 SMS NON LU DÉTECTÉ (Total: $count)")
+            }
             count > 0
-        } catch (e: Exception) {
-            Log.e("ReminderService", "Erreur vérif SMS lus", e)
+        } catch (e: Exception) { 
+            Log.e("ReminderService", "❌ Erreur SMS", e)
             false
         }
     }
 
-    private fun hasUnseenMissedCallNow(): Boolean {
+    private fun hasMissedCall(): Boolean {
         return try {
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
@@ -183,14 +133,18 @@ class ReminderService : Service() {
             )
             val count = cursor?.count ?: 0
             cursor?.close()
+            
+            if (count > 0) {
+                Log.d("ReminderService", "📞 APPEL MANQUÉ DÉTECTÉ (Total: $count)")
+            }
             count > 0
-        } catch (e: Exception) {
-            Log.e("ReminderService", "Erreur vérif appels vus", e)
+        } catch (e: Exception) { 
+            Log.e("ReminderService", "❌ Erreur Appels", e)
             false
         }
     }
 
-    private fun playAlertSound(alertType: String) {
+    private fun playAlertSound() {
         try {
             currentRingtone?.stop()
             
@@ -213,10 +167,10 @@ class ReminderService : Service() {
             }
             
             handler.post {
-                Toast.makeText(this, "🔔 $alertType !", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "🔔 Rappel !", Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) { 
-            Log.e("ReminderService", "❌ Erreur son: ${e.message}", e)
+            Log.e("ReminderService", "❌ Erreur son", e)
         }
     }
 
