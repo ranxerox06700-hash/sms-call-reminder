@@ -49,12 +49,29 @@ class ReminderService : Service() {
         prefs = getSharedPreferences("ReminderPrefs", MODE_PRIVATE)
         createNotificationChannel()
         
+        // Initialiser les timestamps au moment du démarrage
+        // Ainsi, seuls les SMS/Appels reçus APRÈS ce moment déclencheront une alerte
+        initializeTimestamps()
+        
         if (!notificationCreated) {
             startForeground(1, buildNotification("Démarrage..."))
             notificationCreated = true
         }
         
         Log.d("ReminderService", "🚀 Service créé et démarré")
+    }
+
+    private fun initializeTimestamps() {
+        val currentSmsTime = getLatestUnreadSmsTime()
+        val currentCallTime = getLatestMissedCallTime()
+        
+        // Sauvegarder les timestamps actuels comme "déjà vus"
+        prefs.edit()
+            .putLong("last_seen_sms", currentSmsTime)
+            .putLong("last_seen_call", currentCallTime)
+            .apply()
+        
+        Log.d("ReminderService", "📊 Timestamps initialisés: SMS=$currentSmsTime | Call=$currentCallTime")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -110,7 +127,6 @@ class ReminderService : Service() {
 
     private fun getLatestUnreadSmsTime(): Long {
         return try {
-            // Requête SIMPLIFIÉE sans filtre temporel pour le diagnostic
             val cursor = contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 arrayOf(Telephony.Sms.DATE, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
