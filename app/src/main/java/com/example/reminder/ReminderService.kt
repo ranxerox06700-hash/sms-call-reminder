@@ -29,33 +29,55 @@ class ReminderService : Service() {
     private lateinit var prefs: SharedPreferences
     private var currentRingtone: Ringtone? = null
     private val dateFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val twoHoursAgo = System.currentTimeMillis() - (2 * 60 * 60 * 1000)
+    
+    // Mémorisation des derniers événements vus
+    private var lastSeenSmsTime: Long = 0
+    private var lastSeenCallTime: Long = 0
+    private var lastAlertTime: Long = 0
+    private val MIN_ALERT_INTERVAL = 30 * 1000L
 
     private val contentObserver = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) {
             super.onChange(selfChange)
-            val shouldAlert = hasUnreadSms() || hasRecentMissedCall()
-            if (!shouldAlert) {
-                currentRingtone?.stop()
-            } else if (currentRingtone?.isPlaying == false) {
-                playAlertSound()
-            }
+            checkAndAlert()
         }
     }
 
     private val checkRunnable = object : Runnable {
         override fun run() {
-            val shouldAlert = hasUnreadSms() || hasRecentMissedCall()
             val currentTime = dateFormat.format(Date())
-            
             updateNotification(currentTime)
-
-            if (shouldAlert && currentRingtone?.isPlaying == false) {
-                playAlertSound()
-            } else if (!shouldAlert) {
-                currentRingtone?.stop()
-            }
+            checkAndAlert()
             handler.postDelayed(this, intervalMillis)
+        }
+    }
+
+    private fun checkAndAlert() {
+        val now = System.currentTimeMillis()
+        
+        if (now - lastAlertTime < MIN_ALERT_INTERVAL) return
+        
+        val newSmsTime = getLatestUnreadSmsTime()
+        val newCallTime = getLatestMissedCallTime()
+        
+        val hasNewSms = newSmsTime > lastSeenSmsTime && newSmsTime > 0
+        val hasNewCall = newCallTime > lastSeenCallTime && newCallTime > 0
+        
+        if (hasNewSms || hasNewCall) {
+            // Déterminer ce qui a déclenché le rappel
+            val alertType = when {
+                hasNewSms && hasNewCall -> "SMS et Appel"
+                hasNewSms -> "SMS"
+                else -> "Appel"
+            }
+            
+            lastSeenSmsTime = maxOf(lastSeenSmsTime, newSmsTime)
+            lastSeenCallTime = maxOf(lastSeenCallTime, newCallTime)
+            lastAlertTime = now
+            
+            playAlertSound(alertType)
+        } else if (newSmsTime == 0L && newCallTime == 0L) {
+            currentRingtone?.stop()
         }
     }
 
@@ -64,6 +86,10 @@ class ReminderService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = getSharedPreferences("ReminderPrefs", MODE_PRIVATE)
+        
+        lastSeenSmsTime = prefs.getLong("last_seen_sms", 0)
+        lastSeenCallTime = prefs.getLong("last_seen_call", 0)
+        
         createNotificationChannel()
         updateNotification("Démarrage...")
         startForeground(1, buildNotification("Démarrage..."))
@@ -83,63 +109,68 @@ class ReminderService : Service() {
         handler.removeCallbacks(checkRunnable)
         currentRingtone?.stop()
         contentResolver.unregisterContentObserver(contentObserver)
+        
+        prefs.edit()
+            .putLong("last_seen_sms", lastSeenSmsTime)
+            .putLong("last_seen_call", lastSeenCallTime)
+            .apply()
     }
 
-    private fun hasUnreadSms(): Boolean {
+    private fun getLatestUnreadSmsTime(): Long {
         return try {
-            // Requête SANS LIMIT - on compte simplement les résultats
             val cursor = contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID),
-                "type = 1 AND read = 0 AND date > ?",
-                arrayOf(twoHoursAgo.toString()),
-                null // Pas de tri, pas de LIMIT
+                arrayOf(Telephony.Sms.DATE),
+                "type = 1 AND read = 0",
+                null,
+                "date DESC"
             )
-            val count = cursor?.count ?: 0
+            var latestTime = 0L
+            if (cursor != null && cursor.moveToFirst()) {
+                latestTime = cursor.getLong(0)
+            }
             cursor?.close()
-            count > 0
+            latestTime
         } catch (e: SecurityException) { 
             Log.e("ReminderService", "Erreur permission SMS", e)
-            false 
+            0L
         }
     }
 
-    private fun hasRecentMissedCall(): Boolean {
+    private fun getLatestMissedCallTime(): Long {
         return try {
-            // Requête SANS LIMIT - on compte simplement les résultats
+            // Requête pour les appels manqués NON VUS (new = 1)
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls._ID),
-                "type = 3 AND new = 1 AND date > ?",
-                arrayOf(twoHoursAgo.toString()),
-                null // Pas de tri, pas de LIMIT
+                arrayOf(CallLog.Calls.DATE, CallLog.Calls.NEW),
+                "type = ${CallLog.Calls.MISSED_TYPE}",
+                null,
+                "date DESC"
             )
-            val count = cursor?.count ?: 0
+            var latestTime = 0L
+            if (cursor != null && cursor.moveToFirst()) {
+                val isNew = cursor.getInt(1)
+                if (isNew == 1) { // new = 1 signifie "non vu"
+                    latestTime = cursor.getLong(0)
+                }
+            }
             cursor?.close()
-            count > 0
+            latestTime
         } catch (e: SecurityException) { 
             Log.e("ReminderService", "Erreur permission appels", e)
-            false 
+            0L
         }
     }
 
-    private fun playAlertSound() {
+    private fun playAlertSound(alertType: String) {
         try {
             currentRingtone?.stop()
             
             val uriString = prefs.getString("ringtone_uri", null)
-            Log.d("ReminderService", "URI sauvegardée: $uriString")
-            
             val uri = if (uriString != null && uriString.isNotEmpty()) {
                 Uri.parse(uriString)
             } else {
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            }
-            
-            Log.d("ReminderService", "URI utilisée: $uri")
-            
-            handler.post {
-                Toast.makeText(this, "Son: ${uri.lastPathSegment}", Toast.LENGTH_LONG).show()
             }
             
             currentRingtone = RingtoneManager.getRingtone(applicationContext, uri)
@@ -152,11 +183,12 @@ class ReminderService : Service() {
                 @Suppress("DEPRECATION")
                 vibrator?.vibrate(1000)
             }
+            
+            handler.post {
+                Toast.makeText(this, "🔔 Rappel : $alertType manqué !", Toast.LENGTH_LONG).show()
+            }
         } catch (e: Exception) { 
             Log.e("ReminderService", "Erreur son/vibration", e)
-            handler.post {
-                Toast.makeText(this, "Erreur: ${e.message}", Toast.LENGTH_LONG).show()
-            }
         }
     }
 
