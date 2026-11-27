@@ -29,8 +29,8 @@ class ReminderService : Service() {
     private var currentRingtone: Ringtone? = null
     private val dateFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
     private var isChecking = false
+    private var notificationCreated = false
     
-    // Filtre temporel : 4 heures
     private val FOUR_HOURS_MS = 4 * 60 * 60 * 1000L
 
     private val checkRunnable = object : Runnable {
@@ -50,8 +50,12 @@ class ReminderService : Service() {
         super.onCreate()
         prefs = getSharedPreferences("ReminderPrefs", MODE_PRIVATE)
         createNotificationChannel()
-        updateNotification("Démarrage...")
-        startForeground(1, buildNotification("Démarrage..."))
+        
+        // Créer la notification UNE SEULE FOIS au démarrage
+        if (!notificationCreated) {
+            startForeground(1, buildNotification("Démarrage..."))
+            notificationCreated = true
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -68,7 +72,9 @@ class ReminderService : Service() {
 
     private fun checkAndAlert() {
         val currentTime = dateFormat.format(Date())
-        updateNotification(currentTime)
+        
+        // Mettre à jour la notification SANS son (juste le texte)
+        updateNotificationSilently(currentTime)
         
         val lastSeenSms = prefs.getLong("last_seen_sms", 0)
         val lastSeenCall = prefs.getLong("last_seen_call", 0)
@@ -107,7 +113,6 @@ class ReminderService : Service() {
         return try {
             val fourHoursAgo = System.currentTimeMillis() - FOUR_HOURS_MS
             
-            // Filtre : SMS non lus ET reçus dans les 4 dernières heures
             val cursor = contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 arrayOf(Telephony.Sms.DATE, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
@@ -134,7 +139,6 @@ class ReminderService : Service() {
         return try {
             val fourHoursAgo = System.currentTimeMillis() - FOUR_HOURS_MS
             
-            // Filtre : Appels manqués non vus ET des 4 dernières heures
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
                 arrayOf(CallLog.Calls.DATE, CallLog.Calls.NUMBER),
@@ -188,15 +192,31 @@ class ReminderService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(channelId, "Rappels SMS/Appels", NotificationManager.IMPORTANCE_HIGH)
+            val channel = NotificationChannel(channelId, "Rappels SMS/Appels", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
-    private fun updateNotification(time: String) {
-        val notification = buildNotification(time)
+    // Nouvelle méthode : mise à jour SILENCIEUSE de la notification
+    private fun updateNotificationSilently(time: String) {
+        val notification = buildNotificationSilent(time)
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(1, notification)
+    }
+
+    // Notification avec setOnlyAlertOnce(true) pour ne sonner qu'une fois
+    private fun buildNotificationSilent(time: String): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, channelId)
+        } else { Notification.Builder(this) }
+        
+        return builder
+            .setContentTitle("Surveillance Active")
+            .setContentText("Dernière vérif : $time")
+            .setSmallIcon(R.drawable.ic_bell)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true) // <-- MAGIC: Ne sonne qu'à la première création
+            .build()
     }
 
     private fun buildNotification(time: String): Notification {
