@@ -1,4 +1,5 @@
 package com.example.reminder
+
 import android.app.*
 import android.content.ContentResolver
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.os.Looper
 import android.provider.CallLog
 import android.provider.Telephony
 import android.util.Log
+import com.example.reminder.R // <-- IMPORT EXPLICITE AJOUTÉ ICI
 
 class ReminderService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -21,17 +23,13 @@ class ReminderService : Service() {
     private lateinit var prefs: SharedPreferences
     private var currentRingtone: Ringtone? = null
 
-    // Observateur intelligent : détecte immédiatement les changements (SMS lu, appel vu)
     private val contentObserver = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) {
             super.onChange(selfChange)
             val shouldAlert = hasUnreadSms() || hasRecentMissedCall()
-            
             if (!shouldAlert) {
-                // Si l'utilisateur a lu le SMS ou vu l'appel, on coupe le son IMMÉDIATEMENT
                 currentRingtone?.stop()
             } else if (currentRingtone?.isPlaying == false) {
-                // Sinon, on s'assure que le son joue si nécessaire
                 playAlertSound()
             }
         }
@@ -39,7 +37,6 @@ class ReminderService : Service() {
 
     private val checkRunnable = object : Runnable {
         override fun run() {
-            // Vérification périodique de secours (au cas où l'observateur manquerait quelque chose)
             val shouldAlert = hasUnreadSms() || hasRecentMissedCall()
             if (shouldAlert && currentRingtone?.isPlaying == false) {
                 playAlertSound()
@@ -58,7 +55,6 @@ class ReminderService : Service() {
         createNotificationChannel()
         startForeground(1, buildNotification())
 
-        // On écoute les changements dans les SMS et le Journal d'appels
         contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, contentObserver)
         contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, contentObserver)
     }
@@ -66,25 +62,19 @@ class ReminderService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         intervalMillis = prefs.getInt("interval", 15) * 60 * 1000L
         handler.post(checkRunnable)
-        return START_STICKY // Reste en veille indéfiniment
+        return START_STICKY
     }
 
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(checkRunnable)
         currentRingtone?.stop()
-        // On retire les observateurs pour nettoyer la mémoire
         contentResolver.unregisterContentObserver(contentObserver)
     }
 
     private fun hasUnreadSms(): Boolean {
         return try {
-            val cursor = contentResolver.query(
-                Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID),
-                "${Telephony.Sms.READ} = 0", // 0 = non lu
-                null, null
-            )
+            val cursor = contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms._ID), "${Telephony.Sms.READ} = 0", null, null)
             val count = cursor?.count ?: 0
             cursor?.close()
             count > 0
@@ -93,14 +83,7 @@ class ReminderService : Service() {
 
     private fun hasRecentMissedCall(): Boolean {
         return try {
-            // Ajout crucial : AND NEW = 1 (ne rappelle que si l'appel n'a pas encore été vu/fermé)
-            val cursor = contentResolver.query(
-                CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.TYPE, CallLog.Calls.NEW),
-                "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE} AND ${CallLog.Calls.NEW} = 1",
-                null,
-                "${CallLog.Calls.DATE} DESC LIMIT 1"
-            )
+            val cursor = contentResolver.query(CallLog.Calls.CONTENT_URI, arrayOf(CallLog.Calls.TYPE, CallLog.Calls.NEW), "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE} AND ${CallLog.Calls.NEW} = 1", null, "${CallLog.Calls.DATE} DESC LIMIT 1")
             val found = cursor != null && cursor.moveToFirst()
             cursor?.close()
             found
