@@ -7,7 +7,7 @@ import android.telephony.TelephonyManager
 import android.util.Log
 
 class CallReceiver : BroadcastReceiver() {
-    private var lastState = TelephonyManager.CALL_STATE_IDLE
+    private var lastState: String? = null
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
@@ -18,18 +18,15 @@ class CallReceiver : BroadcastReceiver() {
         Log.d("CallReceiver", "📞 État appel: $state, Numéro: $number, Dernier état: $lastState")
         
         // Détection d'un appel manqué : on était en train de sonner (RINGING) et maintenant c'est IDLE
-        if (lastState == TelephonyManager.CALL_STATE_RINGING && 
-            state == TelephonyManager.CALL_STATE_IDLE) {
+        if (lastState == TelephonyManager.EXTRA_STATE_RINGING && 
+            state == TelephonyManager.EXTRA_STATE_IDLE) {
+            
             val prefs = context.getSharedPreferences("ReminderPrefs", Context.MODE_PRIVATE)
             val now = System.currentTimeMillis()
             prefs.edit().putLong("last_missed_call", now).apply()
             Log.d("CallReceiver", "📵 APPEL MANQUÉ détecté à $now")
         }
         
-        lastState = when (state) {
-            TelephonyManager.EXTRA_STATE_RINGING -> TelephonyManager.CALL_STATE_RINGING
-            TelephonyManager.EXTRA_STATE_OFFHOOK -> TelephonyManager.CALL_STATE_OFFHOOK
-            else -> TelephonyManager.CALL_STATE_IDLE
-        }
+        lastState = state
     }
 }
