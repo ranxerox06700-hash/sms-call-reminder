@@ -32,7 +32,7 @@ class ReminderService : Service() {
     private var notificationCreated = false
     private var lastAlertTime: Long = 0
     
-    private val MIN_ALERT_INTERVAL = 30 * 1000L // 30 secondes entre deux sons
+    private val MIN_ALERT_INTERVAL = 30 * 1000L
 
     private val checkRunnable = object : Runnable {
         override fun run() {
@@ -53,16 +53,14 @@ class ReminderService : Service() {
         createNotificationChannel()
         
         if (!notificationCreated) {
-            startForeground(1, buildNotification("Démarrage..."))
+            startForeground(1, buildNotification("Deminage..."))
             notificationCreated = true
         }
-        
         Log.d("ReminderService", "🚀 Service créé et démarré")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         intervalMillis = prefs.getInt("interval", 1) * 60 * 1000L
-        Log.d("ReminderService", "⏱️ Intervalle : ${intervalMillis/1000}s")
         handler.post(checkRunnable)
         return START_STICKY
     }
@@ -80,8 +78,6 @@ class ReminderService : Service() {
         
         val now = System.currentTimeMillis()
         val hasUnread = hasUnreadSms() || hasMissedCall()
-        
-        Log.d("ReminderService", "🔍 Vérification: Quelque chose à rappeler ? $hasUnread")
         
         if (hasUnread) {
             if (now - lastAlertTime >= MIN_ALERT_INTERVAL) {
@@ -101,21 +97,38 @@ class ReminderService : Service() {
 
     private fun hasUnreadSms(): Boolean {
         return try {
-            // REQUÊTE PROUVÉE : Telephony.Sms.Inbox.CONTENT_URI
-            val cursor = contentResolver.query(
+            // 1. Compter TOUS les SMS de la boîte de réception
+            val cursorTotal = contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 arrayOf(Telephony.Sms._ID),
-                "${Telephony.Sms.READ} = 0",
+                null, // Aucun filtre
                 null,
                 null
             )
-            val count = cursor?.count ?: 0
-            cursor?.close()
+            val totalSms = cursorTotal?.count ?: 0
+            cursorTotal?.closeCM()
+            Log.d("ReminderService", "📊 TOTAL SMS dans Inbox : $totalSms")
+
+            // 2. Compter les SMS NON LUS
+            val cursorUnread = contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.READ, Telephony.Sms.ADDRESS),
+                "${Telephony.Sms.READ} = 0",
+                null,
+                "date DESC"
+            )
+            val unreadCount = cursorUnread?.count ?: 0
             
-            if (count > 0) {
-                Log.d("ReminderService", "📱 SMS NON LU DÉTECTÉ (Total: $count)")
+            if (unreadCount > 0 && cursorUnread != null && cursorUnread.moveToFirst()) {
+                val address = cursorUnread.getString(2) ?: "Inconnu"
+                val readStatus = cursorUnread.getInt(1)
+                Log.d("ReminderService", "📱 SMS NON LU TROUVÉ ! Expéditeur: '$address', Statut READ: $readStatus")
+            } else {
+                Log.d("ReminderService", "⚪ Aucun SMS avec read = 0 trouvé")
             }
-            count > 0
+            cursorUnread?.close()
+            
+            unreadCount > 0
         } catch (e: Exception) { 
             Log.e("ReminderService", "❌ Erreur SMS", e)
             false
@@ -133,10 +146,7 @@ class ReminderService : Service() {
             )
             val count = cursor?.count ?: 0
             cursor?.close()
-            
-            if (count > 0) {
-                Log.d("ReminderService", "📞 APPEL MANQUÉ DÉTECTÉ (Total: $count)")
-            }
+            if (count > 0) Log.d("ReminderService", "📞 APPEL MANQUÉ DÉTECTÉ (Total: $count)")
             count > 0
         } catch (e: Exception) { 
             Log.e("ReminderService", "❌ Erreur Appels", e)
@@ -147,13 +157,8 @@ class ReminderService : Service() {
     private fun playAlertSound() {
         try {
             currentRingtone?.stop()
-            
             val uriString = prefs.getString("ringtone_uri", null)
-            val uri = if (uriString != null && uriString.isNotEmpty()) {
-                Uri.parse(uriString)
-            } else {
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            }
+            val uri = if (uriString != null && uriString.isNotEmpty()) Uri.parse(uriString) else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             
             currentRingtone = RingtoneManager.getRingtone(applicationContext, uri)
             currentRingtone?.play()
@@ -165,10 +170,7 @@ class ReminderService : Service() {
                 @Suppress("DEPRECATION")
                 vibrator?.vibrate(800)
             }
-            
-            handler.post {
-                Toast.makeText(this, "🔔 Rappel !", Toast.LENGTH_SHORT).show()
-            }
+            handler.post { Toast.makeText(this, "🔔 Rappel !", Toast.LENGTH_SHORT).show() }
         } catch (e: Exception) { 
             Log.e("ReminderService", "❌ Erreur son", e)
         }
@@ -191,26 +193,13 @@ class ReminderService : Service() {
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, channelId)
         } else { Notification.Builder(this) }
-        
-        return builder
-            .setContentTitle("Surveillance Active")
-            .setContentText("Dernière vérif : $time")
-            .setSmallIcon(R.drawable.ic_bell)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .build()
+        return builder.setContentTitle("Surveillance Active").setContentText("Dernière vérif : $time").setSmallIcon(R.drawable.ic_bell).setOngoing(true).setOnlyAlertOnce(true).build()
     }
 
     private fun buildNotification(time: String): Notification {
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, channelId)
         } else { Notification.Builder(this) }
-        
-        return builder
-            .setContentTitle("Surveillance Active")
-            .setContentText("Dernière vérif : $time")
-            .setSmallIcon(R.drawable.ic_bell)
-            .setOngoing(true)
-            .build()
+        return builder.setContentTitle("Surveillance Active").setContentText("Dernière vérif : $time").setSmallIcon(R.drawable.ic_bell).setOngoing(true).build()
     }
 }
