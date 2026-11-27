@@ -53,7 +53,7 @@ class ReminderService : Service() {
         createNotificationChannel()
         
         if (!notificationCreated) {
-            startForeground(1, buildNotification("Deminage..."))
+            startForeground(1, buildNotification("Démarrage..."))
             notificationCreated = true
         }
         Log.d("ReminderService", "🚀 Service créé et démarré")
@@ -101,12 +101,12 @@ class ReminderService : Service() {
             val cursorTotal = contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 arrayOf(Telephony.Sms._ID),
-                null, // Aucun filtre
+                null,
                 null,
                 null
             )
             val totalSms = cursorTotal?.count ?: 0
-            cursorTotal?.closeCM()
+            cursorTotal?.close() // CORRECTION ICI
             Log.d("ReminderService", "📊 TOTAL SMS dans Inbox : $totalSms")
 
             // 2. Compter les SMS NON LUS
