@@ -28,8 +28,6 @@ class ReminderService : Service() {
     private lateinit var prefs: SharedPreferences
     private var currentRingtone: Ringtone? = null
     private val dateFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-    
-    // Flag pour éviter les vérifications simultanées
     private var isChecking = false
 
     private val checkRunnable = object : Runnable {
@@ -66,21 +64,17 @@ class ReminderService : Service() {
     }
 
     private fun checkAndAlert() {
-        val now = System.currentTimeMillis()
         val currentTime = dateFormat.format(Date())
         updateNotification(currentTime)
         
-        // Récupérer les derniers timestamps mémorisés
         val lastSeenSms = prefs.getLong("last_seen_sms", 0)
         val lastSeenCall = prefs.getLong("last_seen_call", 0)
         
-        // Récupérer les derniers événements actuels
         val currentSmsTime = getLatestUnreadSmsTime()
         val currentCallTime = getLatestMissedCallTime()
         
         Log.d("ReminderService", "Check: SMS last=$lastSeenSms current=$currentSmsTime | Call last=$lastSeenCall current=$currentCallTime")
         
-        // Déterminer s'il y a du NOUVEAU
         val hasNewSms = currentSmsTime > lastSeenSms && currentSmsTime > 0
         val hasNewCall = currentCallTime > lastSeenCall && currentCallTime > 0
         
@@ -91,16 +85,15 @@ class ReminderService : Service() {
                 else -> "Appel Manqué"
             }
             
-            // Mettre à jour les timestamps mémorisés
             val editor = prefs.edit()
             if (hasNewSms) editor.putLong("last_seen_sms", currentSmsTime)
             if (hasNewCall) editor.putLong("last_seen_call", currentCallTime)
             editor.apply()
             
-            Log.d("ReminderService", "ALERTE: $alertType")
+            Log.d("ReminderService", "ALERTE DÉCLENCHEE: $alertType")
             playAlertSound(alertType)
         } else {
-            Log.d("ReminderService", "Rien de nouveau")
+            Log.d("ReminderService", "Rien de nouveau (silence)")
             if (currentRingtone?.isPlaying == true) {
                 currentRingtone?.stop()
             }
@@ -109,9 +102,10 @@ class ReminderService : Service() {
 
     private fun getLatestUnreadSmsTime(): Long {
         return try {
+            // On demande maintenant l'adresse (expéditeur) et le corps du message
             val cursor = contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms.DATE),
+                arrayOf(Telephony.Sms.DATE, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
                 "${Telephony.Sms.READ} = 0",
                 null,
                 "${Telephony.Sms.DATE} DESC"
@@ -119,6 +113,10 @@ class ReminderService : Service() {
             var latestTime = 0L
             if (cursor != null && cursor.moveToFirst()) {
                 latestTime = cursor.getLong(0)
+                val address = cursor.getString(1) ?: "Inconnu"
+                val body = cursor.getString(2) ?: ""
+                // On affiche les 40 premiers caractères du message pour l'identifier
+                Log.d("ReminderService", "🔍 SMS FANTÔME DÉTECTÉ: De='$address' | Message='${body.take(40)}...'")
             }
             cursor?.close()
             latestTime
@@ -132,7 +130,7 @@ class ReminderService : Service() {
         return try {
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.DATE, CallLog.Calls.NEW),
+                arrayOf(CallLog.Calls.DATE, CallLog.Calls.NUMBER),
                 "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE} AND ${CallLog.Calls.NEW} = 1",
                 null,
                 "${CallLog.Calls.DATE} DESC"
@@ -140,6 +138,8 @@ class ReminderService : Service() {
             var latestTime = 0L
             if (cursor != null && cursor.moveToFirst()) {
                 latestTime = cursor.getLong(0)
+                val number = cursor.getString(1) ?: "Inconnu"
+                Log.d("ReminderService", "🔍 APPEL FANTÔME DÉTECTÉ: Numéro='$number'")
             }
             cursor?.close()
             latestTime
