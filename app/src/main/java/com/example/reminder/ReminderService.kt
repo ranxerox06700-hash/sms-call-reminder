@@ -23,11 +23,12 @@ import java.util.*
 
 class ReminderService : Service() {
     private val handler = Handler(Looper.getMainLooper())
-    private var intervalMillis: Long = 60 * 1000L // Défaut 1 minute pour les tests
+    private var intervalMillis: Long = 60 * 1000L
     private val channelId = "reminder_channel"
     private lateinit var prefs: SharedPreferences
     private var currentRingtone: Ringtone? = null
     private val dateFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val twoHoursAgo = System.currentTimeMillis() - (2 * 60 * 60 * 1000) // 2 heures
 
     private val contentObserver = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) {
@@ -46,7 +47,6 @@ class ReminderService : Service() {
             val shouldAlert = hasUnreadSms() || hasRecentMissedCall()
             val currentTime = dateFormat.format(Date())
             
-            // Mise à jour de la notification pour prouver que le service est vivant
             updateNotification(currentTime)
 
             if (shouldAlert && currentRingtone?.isPlaying == false) {
@@ -86,13 +86,13 @@ class ReminderService : Service() {
 
     private fun hasUnreadSms(): Boolean {
         return try {
-            // Requête plus robuste : type 1 = boîte de réception, read 0 = non lu
+            // Filtre strict : SMS de la boîte de réception, non lus, ET reçus dans les dernières 2h
             val cursor = contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID),
-                "type = 1 AND read = 0",
-                null,
-                null
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
+                "type = 1 AND read = 0 AND date > ?",
+                arrayOf(twoHoursAgo.toString()),
+                "date DESC LIMIT 1"
             )
             val count = cursor?.count ?: 0
             cursor?.close()
@@ -105,11 +105,12 @@ class ReminderService : Service() {
 
     private fun hasRecentMissedCall(): Boolean {
         return try {
+            // Filtre strict : Appels manqués, non vus (new=1), ET des dernières 2h
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.TYPE, CallLog.Calls.NEW),
-                "type = 3 AND new = 1", // 3 = MISSED_TYPE
-                null,
+                arrayOf(CallLog.Calls.TYPE, CallLog.Calls.NEW, CallLog.Calls.DATE),
+                "type = 3 AND new = 1 AND date > ?",
+                arrayOf(twoHoursAgo.toString()),
                 "date DESC LIMIT 1"
             )
             val found = cursor != null && cursor.moveToFirst()
@@ -129,7 +130,6 @@ class ReminderService : Service() {
             currentRingtone = RingtoneManager.getRingtone(applicationContext, uri)
             currentRingtone?.play()
             
-            // Ajout d'une vibration de 1 seconde pour garantir la notification
             val vibrator = getSystemService(Vibrator::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 vibrator?.vibrate(VibrationEffect.createOneShot(1000, VibrationEffect.DEFAULT_AMPLITUDE))
