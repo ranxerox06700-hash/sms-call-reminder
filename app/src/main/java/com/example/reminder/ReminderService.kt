@@ -32,7 +32,6 @@ class ReminderService : Service() {
     private var notificationCreated = false
     private var lastAlertTime: Long = 0
     
-    // Cooldown minimum entre deux rappels (30 secondes)
     private val MIN_ALERT_INTERVAL = 30 * 1000L
 
     private val checkRunnable = object : Runnable {
@@ -86,7 +85,6 @@ class ReminderService : Service() {
         Log.d("ReminderService", "🔍 Check: SMS=$hasUnreadSms | Call=$hasMissedCall | LastAlert=${now - lastAlertTime}ms ago")
         
         if (hasUnreadSms || hasMissedCall) {
-            // Respecter le cooldown minimum
             if (now - lastAlertTime >= MIN_ALERT_INTERVAL) {
                 val alertType = when {
                     hasUnreadSms && hasMissedCall -> "SMS & Appel"
@@ -117,13 +115,17 @@ class ReminderService : Service() {
                 null,
                 "${Telephony.Sms.DATE} DESC"
             )
-            val hasUnread = cursor != null && cursor.count > 0
-            if (hasUnread && cursor.moveToFirst()) {
-                val address = cursor.getString(1) ?: "Inconnu"
-                val body = cursor.getString(2) ?: ""
-                Log.d("ReminderService", "📱 SMS NON LU: De='$address' | Message='${body.take(40)}...'")
+            
+            var hasUnread = false
+            if (cursor != null) {
+                hasUnread = cursor.count > 0
+                if (hasUnread && cursor.moveToFirst()) {
+                    val address = cursor.getString(1) ?: "Inconnu"
+                    val body = cursor.getString(2) ?: ""
+                    Log.d("ReminderService", "📱 SMS NON LU: De='$address' | Message='${body.take(40)}...'")
+                }
+                cursor.close()
             }
-            cursor?.close()
             hasUnread
         } catch (e: Exception) { 
             Log.e("ReminderService", "❌ Erreur requête SMS: ${e.message}", e)
@@ -140,12 +142,16 @@ class ReminderService : Service() {
                 null,
                 "${CallLog.Calls.DATE} DESC"
             )
-            val hasMissed = cursor != null && cursor.count > 0
-            if (hasMissed && cursor.moveToFirst()) {
-                val number = cursor.getString(1) ?: "Inconnu"
-                Log.d("ReminderService", "📞 APPEL MANQUÉ: Numéro='$number'")
+            
+            var hasMissed = false
+            if (cursor != null) {
+                hasMissed = cursor.count > 0
+                if (hasMissed && cursor.moveToFirst()) {
+                    val number = cursor.getString(1) ?: "Inconnu"
+                    Log.d("ReminderService", "📞 APPEL MANQUÉ: Numéro='$number'")
+                }
+                cursor.close()
             }
-            cursor?.close()
             hasMissed
         } catch (e: Exception) { 
             Log.e("ReminderService", "❌ Erreur requête Appels: ${e.message}", e)
