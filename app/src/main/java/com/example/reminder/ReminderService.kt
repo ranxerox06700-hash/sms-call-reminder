@@ -108,13 +108,18 @@ class ReminderService : Service() {
 
     private fun hasUnreadSms(): Boolean {
         return try {
-            // Utilisation de Sms.CONTENT_URI avec type=1 (Inbox) pour une compatibilité maximale
+            // REQUÊTE EXACTE qui a fonctionné dans MainActivity
+            val uri = Telephony.Sms.Inbox.CONTENT_URI
+            val selection = "${Telephony.Sms.READ} = 0"
+            
+            Log.d("ReminderService", "🔍 Requête SMS: URI=$uri, Selection='$selection'")
+            
             val cursor = contentResolver.query(
-                Telephony.Sms.CONTENT_URI,
+                uri,
                 arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
-                "type = 1 AND read = 0",
+                selection,
                 null,
-                "date DESC"
+                "${Telephony.Sms.DATE} DESC"
             )
             
             var hasUnread = false
@@ -129,7 +134,7 @@ class ReminderService : Service() {
                 }
                 cursor.close()
             } else {
-                Log.d("ReminderService", "❌ Le curseur SMS est null (problème de permission ou d'URI)")
+                Log.d("ReminderService", "❌ Le curseur SMS est null (problème de permission)")
             }
             hasUnread
         } catch (e: Exception) { 
@@ -143,9 +148,9 @@ class ReminderService : Service() {
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
                 arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER),
-                "type = 3 AND new = 1", // 3 = MISSED_TYPE
+                "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE} AND ${CallLog.Calls.NEW} = 1",
                 null,
-                "date DESC"
+                "${CallLog.Calls.DATE} DESC"
             )
             
             var hasMissed = false
