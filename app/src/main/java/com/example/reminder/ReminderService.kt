@@ -32,7 +32,7 @@ class ReminderService : Service() {
     private var notificationCreated = false
     private var lastAlertTime: Long = 0
     
-    private val MIN_ALERT_INTERVAL = 30 * 1000L
+    private val MIN_ALERT_INTERVAL = 60 * 1000L // 1 minute entre les rappels pour cette méthode
 
     private val checkRunnable = object : Runnable {
         override fun run() {
@@ -56,7 +56,7 @@ class ReminderService : Service() {
             startForeground(1, buildNotification("Démarrage..."))
             notificationCreated = true
         }
-        Log.d("ReminderService", "🚀 Service créé et démarré")
+        Log.d("ReminderService", "🚀 Service créé (Mode détection par temps)")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -77,9 +77,12 @@ class ReminderService : Service() {
         updateNotificationSilently(currentTime)
         
         val now = System.currentTimeMillis()
-        val hasUnread = hasUnreadSms() || hasMissedCall()
+        val hasRecentSms = hasRecentSms()
+        val hasMissedCall = hasMissedCall()
         
-        if (hasUnread) {
+        Log.d("ReminderService", "🔍 Vérif: SMS récent=$hasRecentSms | Appel manqué=$hasMissedCall")
+        
+        if (hasRecentSms || hasMissedCall) {
             if (now - lastAlertTime >= MIN_ALERT_INTERVAL) {
                 lastAlertTime = now
                 Log.d("ReminderService", "🔔 RAPPEL DÉCLENCHE !")
@@ -88,47 +91,36 @@ class ReminderService : Service() {
                 Log.d("ReminderService", "⏳ Cooldown actif")
             }
         } else {
-            Log.d("ReminderService", "✅ Rien à rappeler (silence)")
+            Log.d("ReminderService", "✅ Rien de récent (silence)")
             if (currentRingtone?.isPlaying == true) {
                 currentRingtone?.stop()
             }
         }
     }
 
-    private fun hasUnreadSms(): Boolean {
+    private fun hasRecentSms(): Boolean {
         return try {
-            // 1. Compter TOUS les SMS de la boîte de réception
-            val cursorTotal = contentResolver.query(
+            // Contournement : Chercher les SMS des 5 dernières minutes, peu importe le statut "lu"
+            val fiveMinutesAgo = System.currentTimeMillis() - (5 * 60 * 1000)
+            
+            val cursor = contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID),
-                null,
-                null,
-                null
-            )
-            val totalSms = cursorTotal?.count ?: 0
-            cursorTotal?.close() // CORRECTION ICI
-            Log.d("ReminderService", "📊 TOTAL SMS dans Inbox : $totalSms")
-
-            // 2. Compter les SMS NON LUS
-            val cursorUnread = contentResolver.query(
-                Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID, Telephony.Sms.READ, Telephony.Sms.ADDRESS),
-                "${Telephony.Sms.READ} = 0",
-                null,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE, Telephony.Sms.ADDRESS),
+                "${Telephony.Sms.DATE} > ?",
+                arrayOf(fiveMinutesAgo.toString()),
                 "date DESC"
             )
-            val unreadCount = cursorUnread?.count ?: 0
             
-            if (unreadCount > 0 && cursorUnread != null && cursorUnread.moveToFirst()) {
-                val address = cursorUnread.getString(2) ?: "Inconnu"
-                val readStatus = cursorUnread.getInt(1)
-                Log.d("ReminderService", "📱 SMS NON LU TROUVÉ ! Expéditeur: '$address', Statut READ: $readStatus")
+            val count = cursor?.count ?: 0
+            if (count > 0 && cursor != null && cursor.moveToFirst()) {
+                val address = cursor.getString(2) ?: "Inconnu"
+                val date = cursor.getLong(1)
+                Log.d("ReminderService", "📱 SMS RÉCENT (5min) TROUVÉ ! De: '$address', Date: $date")
             } else {
-                Log.d("ReminderService", "⚪ Aucun SMS avec read = 0 trouvé")
+                Log.d("ReminderService", "⚪ Aucun SMS reçu dans les 5 dernières minutes")
             }
-            cursorUnread?.close()
-            
-            unreadCount > 0
+            cursor?.close()
+            count > 0
         } catch (e: Exception) { 
             Log.e("ReminderService", "❌ Erreur SMS", e)
             false
