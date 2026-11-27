@@ -108,23 +108,28 @@ class ReminderService : Service() {
 
     private fun hasUnreadSms(): Boolean {
         return try {
+            // Utilisation de Sms.CONTENT_URI avec type=1 (Inbox) pour une compatibilité maximale
             val cursor = contentResolver.query(
-                Telephony.Sms.Inbox.CONTENT_URI,
+                Telephony.Sms.CONTENT_URI,
                 arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
-                "${Telephony.Sms.READ} = 0",
+                "type = 1 AND read = 0",
                 null,
-                "${Telephony.Sms.DATE} DESC"
+                "date DESC"
             )
             
             var hasUnread = false
             if (cursor != null) {
                 hasUnread = cursor.count > 0
+                Log.d("ReminderService", "📊 Nombre de SMS non lus trouvés : ${cursor.count}")
+                
                 if (hasUnread && cursor.moveToFirst()) {
                     val address = cursor.getString(1) ?: "Inconnu"
                     val body = cursor.getString(2) ?: ""
                     Log.d("ReminderService", "📱 SMS NON LU: De='$address' | Message='${body.take(40)}...'")
                 }
                 cursor.close()
+            } else {
+                Log.d("ReminderService", "❌ Le curseur SMS est null (problème de permission ou d'URI)")
             }
             hasUnread
         } catch (e: Exception) { 
@@ -138,14 +143,16 @@ class ReminderService : Service() {
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
                 arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER),
-                "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE} AND ${CallLog.Calls.NEW} = 1",
+                "type = 3 AND new = 1", // 3 = MISSED_TYPE
                 null,
-                "${CallLog.Calls.DATE} DESC"
+                "date DESC"
             )
             
             var hasMissed = false
             if (cursor != null) {
                 hasMissed = cursor.count > 0
+                Log.d("ReminderService", "📊 Nombre d'appels manqués non vus trouvés : ${cursor.count}")
+                
                 if (hasMissed && cursor.moveToFirst()) {
                     val number = cursor.getString(1) ?: "Inconnu"
                     Log.d("ReminderService", "📞 APPEL MANQUÉ: Numéro='$number'")
