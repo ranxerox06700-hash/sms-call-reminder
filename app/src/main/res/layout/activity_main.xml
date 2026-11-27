@@ -24,24 +24,32 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:max="60"
-        android:progress="15"
+        android:progress="1"
         android:layout_marginTop="8dp"/>
 
     <TextView
         android:id="@+id/tvInterval"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="15 minutes"
+        android:text="1 minute"
         android:textStyle="bold"
         android:textSize="16sp"
         android:layout_marginTop="8dp"/>
 
     <Button
+        android:id="@+id/btnTestSound"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="🔊 Tester le son maintenant"
+        android:layout_marginTop="24dp"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"/>
+
+    <Button
         android:id="@+id/btnChooseSound"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Choisir le son de rappel"
-        android:layout_marginTop="24dp"/>
+        android:text="🎵 Choisir le son de rappel"
+        android:layout_marginTop="8dp"/>
 
     <Button
         android:id="@+id/btnToggle"
