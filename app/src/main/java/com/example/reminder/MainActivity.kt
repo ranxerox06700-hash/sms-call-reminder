@@ -10,6 +10,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Telephony
 import android.widget.Button
 import android.widget.SeekBar
 import android.widget.TextView
@@ -22,7 +23,7 @@ class MainActivity : AppCompatActivity() {
     private val PERMISSIONS_REQUIRED = arrayOf(
         Manifest.permission.READ_SMS,
         Manifest.permission.READ_CALL_LOG,
-        android.Manifest.permission.POST_NOTIFICATIONS
+        Manifest.permission.POST_NOTIFICATIONS
     )
     private lateinit var prefs: SharedPreferences
     private lateinit var btnToggle: Button
@@ -37,6 +38,8 @@ class MainActivity : AppCompatActivity() {
         val tvInterval = findViewById<TextView>(R.id.tvInterval)
         val btnTestSound = findViewById<Button>(R.id.btnTestSound)
         val btnChooseSound = findViewById<Button>(R.id.btnChooseSound)
+        val btnCheckNow = findViewById<Button>(R.id.btnCheckNow)
+        val btnReset = findViewById<Button>(R.id.btnReset)
         btnToggle = findViewById<Button>(R.id.btnToggle)
 
         val savedInterval = prefs.getInt("interval", 1)
@@ -52,23 +55,41 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
-        // Bouton de test sonore
         btnTestSound.setOnClickListener {
             testRingtone?.stop()
             val uriString = prefs.getString("ringtone_uri", null)
             val uri = if (uriString != null) Uri.parse(uriString) else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             testRingtone = RingtoneManager.getRingtone(this, uri)
             testRingtone?.play()
-            Toast.makeText(this, "🔊 Son en cours de lecture...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Son en cours de lecture...", Toast.LENGTH_SHORT).show()
         }
 
         btnChooseSound.setOnClickListener {
             val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
                 putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choisir le son")
                 putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
             }
             ringtonePickerLauncher.launch(intent)
+        }
+
+        // Bouton Vérifier maintenant
+        btnCheckNow.setOnClickListener {
+            if (!checkPermissions()) {
+                Toast.makeText(this, "Permissions refusées !", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            
+            val smsCount = countUnreadSms()
+            Toast.makeText(this, "📱 SMS non lus détectés : $smsCount", Toast.LENGTH_LONG).show()
+        }
+
+        btnReset.setOnClickListener {
+            prefs.edit()
+                .putLong("last_seen_sms", 0)
+                .putLong("last_seen_call", 0)
+                .apply()
+            Toast.makeText(this, "✅ Détections réinitialisées !", Toast.LENGTH_LONG).show()
         }
 
         updateButtonState()
@@ -76,10 +97,10 @@ class MainActivity : AppCompatActivity() {
         btnToggle.setOnClickListener {
             if (isServiceRunning()) {
                 stopService(Intent(this, ReminderService::class.java))
-                Toast.makeText(this, "⏹️ Service arrêté", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Service arrêté", Toast.LENGTH_SHORT).show()
             } else {
                 if (!checkPermissions()) {
-                    Toast.makeText(this, "⚠️ Veuillez accepter les permissions", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Veuillez accepter les permissions", Toast.LENGTH_LONG).show()
                     ActivityCompat.requestPermissions(this, PERMISSIONS_REQUIRED, 101)
                     return@setOnClickListener
                 }
@@ -89,9 +110,26 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     startService(intent)
                 }
-                Toast.makeText(this, "✅ Service démarré", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Service démarré", Toast.LENGTH_SHORT).show()
             }
             updateButtonState()
+        }
+    }
+
+    private fun countUnreadSms(): Int {
+        return try {
+            val cursor = contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID),
+                "${Telephony.Sms.READ} = 0",
+                null,
+                null
+            )
+            val count = cursor?.count ?: 0
+            cursor?.close()
+            count
+        } catch (e: Exception) {
+            -1
         }
     }
 
@@ -102,7 +140,7 @@ class MainActivity : AppCompatActivity() {
             val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
             if (uri != null) {
                 prefs.edit().putString("ringtone_uri", uri.toString()).apply()
-                Toast.makeText(this, "🎵 Son mis à jour !", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Son mis à jour !", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -120,9 +158,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateButtonState() {
         if (isServiceRunning()) {
-            btnToggle.text = "⏹️ Arrêter le Service"
+            btnToggle.text = "Arrêter le Service"
         } else {
-            btnToggle.text = "▶️ Démarrer le Service"
+            btnToggle.text = "Démarrer le Service"
         }
     }
 

@@ -30,8 +30,6 @@ class ReminderService : Service() {
     private val dateFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
     private var isChecking = false
     private var notificationCreated = false
-    
-    private val FOUR_HOURS_MS = 4 * 60 * 60 * 1000L
 
     private val checkRunnable = object : Runnable {
         override fun run() {
@@ -51,15 +49,17 @@ class ReminderService : Service() {
         prefs = getSharedPreferences("ReminderPrefs", MODE_PRIVATE)
         createNotificationChannel()
         
-        // Créer la notification UNE SEULE FOIS au démarrage
         if (!notificationCreated) {
             startForeground(1, buildNotification("Démarrage..."))
             notificationCreated = true
         }
+        
+        Log.d("ReminderService", "🚀 Service créé et démarré")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         intervalMillis = prefs.getInt("interval", 1) * 60 * 1000L
+        Log.d("ReminderService", "⏱️ Intervalle configuré : ${intervalMillis/1000} secondes")
         handler.post(checkRunnable)
         return START_STICKY
     }
@@ -68,12 +68,11 @@ class ReminderService : Service() {
         super.onDestroy()
         handler.removeCallbacks(checkRunnable)
         currentRingtone?.stop()
+        Log.d("ReminderService", "🛑 Service arrêté")
     }
 
     private fun checkAndAlert() {
         val currentTime = dateFormat.format(Date())
-        
-        // Mettre à jour la notification SANS son (juste le texte)
         updateNotificationSilently(currentTime)
         
         val lastSeenSms = prefs.getLong("last_seen_sms", 0)
@@ -82,7 +81,7 @@ class ReminderService : Service() {
         val currentSmsTime = getLatestUnreadSmsTime()
         val currentCallTime = getLatestMissedCallTime()
         
-        Log.d("ReminderService", "Check: SMS last=$lastSeenSms current=$currentSmsTime | Call last=$lastSeenCall current=$currentCallTime")
+        Log.d("ReminderService", "🔍 Check: SMS last=$lastSeenSms current=$currentSmsTime | Call last=$lastSeenCall current=$currentCallTime")
         
         val hasNewSms = currentSmsTime > lastSeenSms && currentSmsTime > 0
         val hasNewCall = currentCallTime > lastSeenCall && currentCallTime > 0
@@ -99,10 +98,10 @@ class ReminderService : Service() {
             if (hasNewCall) editor.putLong("last_seen_call", currentCallTime)
             editor.apply()
             
-            Log.d("ReminderService", "ALERTE DÉCLENCHEE: $alertType")
+            Log.d("ReminderService", "🔔 ALERTE DÉCLENCHEE: $alertType")
             playAlertSound(alertType)
         } else {
-            Log.d("ReminderService", "Rien de nouveau (silence)")
+            Log.d("ReminderService", "✅ Rien de nouveau (silence)")
             if (currentRingtone?.isPlaying == true) {
                 currentRingtone?.stop()
             }
@@ -111,13 +110,12 @@ class ReminderService : Service() {
 
     private fun getLatestUnreadSmsTime(): Long {
         return try {
-            val fourHoursAgo = System.currentTimeMillis() - FOUR_HOURS_MS
-            
+            // Requête SIMPLIFIÉE sans filtre temporel pour le diagnostic
             val cursor = contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 arrayOf(Telephony.Sms.DATE, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
-                "${Telephony.Sms.READ} = 0 AND ${Telephony.Sms.DATE} > ?",
-                arrayOf(fourHoursAgo.toString()),
+                "${Telephony.Sms.READ} = 0",
+                null,
                 "${Telephony.Sms.DATE} DESC"
             )
             var latestTime = 0L
@@ -125,37 +123,39 @@ class ReminderService : Service() {
                 latestTime = cursor.getLong(0)
                 val address = cursor.getString(1) ?: "Inconnu"
                 val body = cursor.getString(2) ?: ""
-                Log.d("ReminderService", "🔍 SMS RÉCENT DÉTECTÉ: De='$address' | Message='${body.take(40)}...'")
+                Log.d("ReminderService", "📱 SMS TROUVÉ: De='$address' | Message='${body.take(40)}...' | Date=$latestTime")
+            } else {
+                Log.d("ReminderService", "❌ Aucun SMS non lu trouvé")
             }
             cursor?.close()
             latestTime
         } catch (e: Exception) { 
-            Log.e("ReminderService", "Erreur SMS", e)
+            Log.e("ReminderService", "❌ Erreur requête SMS: ${e.message}", e)
             0L
         }
     }
 
     private fun getLatestMissedCallTime(): Long {
         return try {
-            val fourHoursAgo = System.currentTimeMillis() - FOUR_HOURS_MS
-            
             val cursor = contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
                 arrayOf(CallLog.Calls.DATE, CallLog.Calls.NUMBER),
-                "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE} AND ${CallLog.Calls.NEW} = 1 AND ${CallLog.Calls.DATE} > ?",
-                arrayOf(fourHoursAgo.toString()),
+                "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE} AND ${CallLog.Calls.NEW} = 1",
+                null,
                 "${CallLog.Calls.DATE} DESC"
             )
             var latestTime = 0L
             if (cursor != null && cursor.moveToFirst()) {
                 latestTime = cursor.getLong(0)
                 val number = cursor.getString(1) ?: "Inconnu"
-                Log.d("ReminderService", "🔍 APPEL RÉCENT DÉTECTÉ: Numéro='$number'")
+                Log.d("ReminderService", "📞 APPEL TROUVÉ: Numéro='$number' | Date=$latestTime")
+            } else {
+                Log.d("ReminderService", "❌ Aucun appel manqué trouvé")
             }
             cursor?.close()
             latestTime
         } catch (e: Exception) { 
-            Log.e("ReminderService", "Erreur Appels", e)
+            Log.e("ReminderService", "❌ Erreur requête Appels: ${e.message}", e)
             0L
         }
     }
@@ -186,7 +186,7 @@ class ReminderService : Service() {
                 Toast.makeText(this, "🔔 $alertType !", Toast.LENGTH_LONG).show()
             }
         } catch (e: Exception) { 
-            Log.e("ReminderService", "Erreur son", e)
+            Log.e("ReminderService", "❌ Erreur son: ${e.message}", e)
         }
     }
 
@@ -197,14 +197,12 @@ class ReminderService : Service() {
         }
     }
 
-    // Nouvelle méthode : mise à jour SILENCIEUSE de la notification
     private fun updateNotificationSilently(time: String) {
         val notification = buildNotificationSilent(time)
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(1, notification)
     }
 
-    // Notification avec setOnlyAlertOnce(true) pour ne sonner qu'une fois
     private fun buildNotificationSilent(time: String): Notification {
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, channelId)
@@ -215,7 +213,7 @@ class ReminderService : Service() {
             .setContentText("Dernière vérif : $time")
             .setSmallIcon(R.drawable.ic_bell)
             .setOngoing(true)
-            .setOnlyAlertOnce(true) // <-- MAGIC: Ne sonne qu'à la première création
+            .setOnlyAlertOnce(true)
             .build()
     }
 
