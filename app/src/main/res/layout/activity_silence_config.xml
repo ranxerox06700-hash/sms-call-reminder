@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔕 Plages horaires de silence" android:textSize="20sp" android:textStyle="bold" android:layout_marginBottom="16dp"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Aucun rappel ne sera émis pendant ces plages" android:textSize="14sp" android:textColor="#666666" android:layout_marginBottom="24dp"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginBottom="12dp" android:padding="12dp" android:background="#F5F5F5">
+            <CheckBox android:id="@+id/cbMonday" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Lundi" android:textStyle="bold"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+                <Button android:id="@+id/btnMondayStart" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Début: 22:00" android:layout_marginEnd="4dp"/>
+                <Button android:id="@+id/btnMondayEnd" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Fin: 07:00" android:layout_marginStart="4dp"/>
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginBottom="12dp" android:padding="12dp" android:background="#F5F5F5">
+            <CheckBox android:id="@+id/cbTuesday" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Mardi" android:textStyle="bold"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+                <Button android:id="@+id/btnTuesdayStart" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Début: 22:00" android:layout_marginEnd="4dp"/>
+                <Button android:id="@+id/btnTuesdayEnd" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Fin: 07:00" android:layout_marginStart="4dp"/>
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginBottom="12dp" android:padding="12dp" android:background="#F5F5F5">
+            <CheckBox android:id="@+id/cbWednesday" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Mercredi" android:textStyle="bold"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+                <Button android:id="@+id/btnWednesdayStart" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Début: 22:00" android:layout_marginEnd="4dp"/>
+                <Button android:id="@+id/btnWednesdayEnd" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Fin: 07:00" android:layout_marginStart="4dp"/>
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginBottom="12dp" android:padding="12dp" android:background="#F5F5F5">
+            <CheckBox android:id="@+id/cbThursday" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Jeudi" android:textStyle="bold"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+                <Button android:id="@+id/btnThursdayStart" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Début: 22:00" android:layout_marginEnd="4dp"/>
+                <Button android:id="@+id/btnThursdayEnd" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Fin: 07:00" android:layout_marginStart="4dp"/>
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginBottom="12dp" android:padding="12dp" android:background="#F5F5F5">
+            <CheckBox android:id="@+id/cbFriday" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Vendredi" android:textStyle="bold"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+                <Button android:id="@+id/btnFridayStart" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Début: 22:00" android:layout_marginEnd="4dp"/>
+                <Button android:id="@+id/btnFridayEnd" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Fin: 07:00" android:layout_marginStart="4dp"/>
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginBottom="12dp" android:padding="12dp" android:background="#F5F5F5">
+            <CheckBox android:id="@+id/cbSaturday" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Samedi" android:textStyle="bold"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+                <Button android:id="@+id/btnSaturdayStart" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Début: 22:00" android:layout_marginEnd="4dp"/>
+                <Button android:id="@+id/btnSaturdayEnd" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Fin: 07:00" android:layout_marginStart="4dp"/>
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginBottom="12dp" android:padding="12dp" android:background="#F5F5F5">
+            <CheckBox android:id="@+id/cbSunday" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Dimanche" android:textStyle="bold"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+                <Button android:id="@+id/btnSundayStart" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Début: 22:00" android:layout_marginEnd="4dp"/>
+                <Button android:id="@+id/btnSundayEnd" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Fin: 07:00" android:layout_marginStart="4dp"/>
+            </LinearLayout>
+        </LinearLayout>
+        <Button android:id="@+id/btnSave" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="💾 Enregistrer" android:layout_marginTop="16dp" android:textSize="16sp" android:padding="12dp"/>
+    </LinearLayout>
+</ScrollView>

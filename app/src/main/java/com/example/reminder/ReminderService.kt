@@ -25,7 +25,6 @@ class ReminderService : Service() {
     private var currentRingtone: Ringtone? = null
     private val dateFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
     
-    // Ajout pour la gestion des jours de la semaine
     private val dayNames = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
     private val tick = object : Runnable {
@@ -57,15 +56,15 @@ class ReminderService : Service() {
     private fun check() {
         val time = dateFormat.format(Date())
         
-        // 1. VÉRIFICATION DU SILENCE EN PREMIER
+        // VÉRIFICATION DU SILENCE EN PREMIER
         if (isInSilencePeriod()) {
             Log.d("ReminderService", "🔕 Période de silence active")
             notify1(buildNotification("$time — 🔕 Mode silence actif"))
             if (currentRingtone?.isPlaying == true) currentRingtone?.stop()
-            return // On sort ici, on ne vérifie même pas AlertState
+            return 
         }
 
-        // 2. VOTRE LOGIQUE STABLE INTACTE
+        // LOGIQUE STABLE INTACTE
         val count = AlertState.count()
         notify1(buildNotification("$time — $count en attente"))
 
@@ -78,7 +77,6 @@ class ReminderService : Service() {
         }
     }
 
-    // 3. NOUVELLE FONCTION DE VÉRIFICATION DES PLAGES
     private fun isInSilencePeriod(): Boolean {
         val calendar = Calendar.getInstance()
         val currentHour = calendar.get(Calendar.HOUR_OF_DAY)

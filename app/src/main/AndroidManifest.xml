@@ -18,6 +18,8 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".SilenceConfigActivity" android:exported="false"/>
+
         <service
             android:name=".ReminderService"
             android:exported="false"

@@ -1,42 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent">
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
     <LinearLayout
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="24dp" android:gravity="center">
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp"
+        android:gravity="center">
 
-        <ImageView android:layout_width="64dp" android:layout_height="64dp"
-            android:src="@drawable/ic_bell" android:layout_marginBottom="12dp"/>
+        <ImageView
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:src="@drawable/ic_bell"
+            android:layout_marginBottom="16dp" />
 
-        <TextView android:id="@+id/tvAccess" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:text="Accès notifications : ?"
-            android:textStyle="bold" android:gravity="center" android:layout_marginBottom="12dp"/>
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Intervalle de rappel"
+            android:textSize="18sp"
+            android:textStyle="bold" />
 
-        <Button android:id="@+id/btnNotifAccess" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:text="1. Autoriser l'accès aux notifications"/>
+        <SeekBar
+            android:id="@+id/seekBarInterval"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="60"
+            android:progress="1"
+            android:layout_marginTop="8dp" />
 
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="Intervalle de rappel" android:textSize="18sp"
-            android:textStyle="bold" android:layout_marginTop="20dp"/>
+        <TextView
+            android:id="@+id/tvInterval"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="1 minute"
+            android:textStyle="bold"
+            android:textSize="16sp"
+            android:layout_marginTop="8dp" />
 
-        <SeekBar android:id="@+id/seekBarInterval" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:max="60" android:progress="5"
-            android:layout_marginTop="8dp"/>
+        <Button
+            android:id="@+id/btnTestSound"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="🔊 Tester le son maintenant"
+            android:layout_marginTop="24dp" />
 
-        <TextView android:id="@+id/tvInterval" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:text="5 minute(s)"
-            android:textStyle="bold" android:textSize="16sp"/>
+        <Button
+            android:id="@+id/btnChooseSound"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="🎵 Choisir le son de rappel"
+            android:layout_marginTop="8dp" />
 
-        <Button android:id="@+id/btnTestSound" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:text="Tester le son"
-            android:layout_marginTop="20dp"/>
+        <Button
+            android:id="@+id/btnSilenceConfig"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="🔕 Configurer les plages de silence"
+            android:layout_marginTop="8dp" />
 
-        <Button android:id="@+id/btnChooseSound" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:text="Choisir le son de rappel"
-            android:layout_marginTop="8dp"/>
+        <Button
+            android:id="@+id/btnToggle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Démarrer le Service"
+            android:layout_marginTop="16dp"
+            android:textSize="16sp"
+            android:padding="12dp" />
 
-        <Button android:id="@+id/btnToggle" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:text="2. Démarrer le rappel"
-            android:layout_marginTop="20dp" android:textSize="16sp" android:padding="12dp"/>
     </LinearLayout>
 </ScrollView>
