@@ -2,6 +2,7 @@ package com.example.reminder
 
 import android.Manifest
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -10,6 +11,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Button
 import android.widget.SeekBar
 import android.widget.TextView
@@ -82,12 +84,29 @@ class MainActivity : AppCompatActivity() {
                     ActivityCompat.requestPermissions(this, PERMISSIONS_REQUIRED, 101)
                     return@setOnClickListener
                 }
+                
+                if (!hasNotificationAccess()) {
+                    Toast.makeText(this, "Activez l'accès aux notifications", Toast.LENGTH_LONG).show()
+                    openNotificationAccessSettings()
+                    return@setOnClickListener
+                }
+                
                 val intent = Intent(this, ReminderService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
                 Toast.makeText(this, "Service démarré", Toast.LENGTH_SHORT).show()
             }
             updateButtonState()
         }
+    }
+
+    private fun hasNotificationAccess(): Boolean {
+        val cn = ComponentName(this, NotificationMonitor::class.java)
+        val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+        return flat != null && flat.contains(cn.flattenToString())
+    }
+
+    private fun openNotificationAccessSettings() {
+        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     }
 
     private val ringtonePickerLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
