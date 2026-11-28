@@ -10,163 +10,117 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Telephony
+import android.provider.Settings
 import android.widget.Button
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import com.example.reminder.R
 
 class MainActivity : AppCompatActivity() {
-    private val PERMISSIONS_REQUIRED = arrayOf(
-        Manifest.permission.READ_SMS,
-        Manifest.permission.READ_CALL_LOG,
-        Manifest.permission.POST_NOTIFICATIONS
-    )
     private lateinit var prefs: SharedPreferences
     private lateinit var btnToggle: Button
+    private lateinit var tvAccess: TextView
     private var testRingtone: Ringtone? = null
+    private var running = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         prefs = getSharedPreferences("ReminderPrefs", MODE_PRIVATE)
 
-        val seekBar = findViewById<SeekBar>(R.id.seekBarInterval)
+        tvAccess = findViewById(R.id.tvAccess)
+        val seek = findViewById<SeekBar>(R.id.seekBarInterval)
         val tvInterval = findViewById<TextView>(R.id.tvInterval)
-        val btnTestSound = findViewById<Button>(R.id.btnTestSound)
-        val btnChooseSound = findViewById<Button>(R.id.btnChooseSound)
-        val btnCheckNow = findViewById<Button>(R.id.btnCheckNow)
-        val btnReset = findViewById<Button>(R.id.btnReset)
-        btnToggle = findViewById<Button>(R.id.btnToggle)
+        btnToggle = findViewById(R.id.btnToggle)
 
-        val savedInterval = prefs.getInt("interval", 1)
-        seekBar.progress = savedInterval
-        tvInterval.text = "$savedInterval minute(s)"
+        val saved = prefs.getInt("interval", 5).coerceAtLeast(1)
+        seek.progress = saved
+        tvInterval.text = "$saved minute(s)"
 
-        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                tvInterval.text = "$progress minute(s)"
-                prefs.edit().putInt("interval", progress).apply()
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) {
+                val v = p.coerceAtLeast(1)
+                tvInterval.text = "$v minute(s)"
+                prefs.edit().putInt("interval", v).apply()
             }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
         })
 
-        btnTestSound.setOnClickListener {
-            testRingtone?.stop()
-            val uriString = prefs.getString("ringtone_uri", null)
-            val uri = if (uriString != null) Uri.parse(uriString) else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            testRingtone = RingtoneManager.getRingtone(this, uri)
-            testRingtone?.play()
-            Toast.makeText(this, "Son en cours de lecture...", Toast.LENGTH_SHORT).show()
+        findViewById<Button>(R.id.btnNotifAccess).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
 
-        btnChooseSound.setOnClickListener {
-            val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+        findViewById<Button>(R.id.btnTestSound).setOnClickListener {
+            testRingtone?.stop()
+            val s = prefs.getString("ringtone_uri", null)
+            val uri = if (!s.isNullOrEmpty()) Uri.parse(s)
+                      else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            testRingtone = RingtoneManager.getRingtone(this, uri)
+            testRingtone?.play()
+        }
+
+        findViewById<Button>(R.id.btnChooseSound).setOnClickListener {
+            val i = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
                 putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
                 putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choisir le son")
                 putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
             }
-            ringtonePickerLauncher.launch(intent)
+            picker.launch(i)
         }
-
-        // Bouton Vérifier maintenant
-        btnCheckNow.setOnClickListener {
-            if (!checkPermissions()) {
-                Toast.makeText(this, "Permissions refusées !", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
-            
-            val smsCount = countUnreadSms()
-            Toast.makeText(this, "📱 SMS non lus détectés : $smsCount", Toast.LENGTH_LONG).show()
-        }
-
-        btnReset.setOnClickListener {
-            prefs.edit()
-                .putLong("last_seen_sms", 0)
-                .putLong("last_seen_call", 0)
-                .apply()
-            Toast.makeText(this, "✅ Détections réinitialisées !", Toast.LENGTH_LONG).show()
-        }
-
-        updateButtonState()
 
         btnToggle.setOnClickListener {
-            if (isServiceRunning()) {
+            if (running) {
                 stopService(Intent(this, ReminderService::class.java))
-                Toast.makeText(this, "Service arrêté", Toast.LENGTH_SHORT).show()
+                running = false
+                Toast.makeText(this, "Rappel arrêté", Toast.LENGTH_SHORT).show()
             } else {
-                if (!checkPermissions()) {
-                    Toast.makeText(this, "Veuillez accepter les permissions", Toast.LENGTH_LONG).show()
-                    ActivityCompat.requestPermissions(this, PERMISSIONS_REQUIRED, 101)
+                if (!hasAccess()) {
+                    Toast.makeText(this, "Autorisez d'abord l'accès aux notifications", Toast.LENGTH_LONG).show()
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     return@setOnClickListener
                 }
-                val intent = Intent(this, ReminderService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(intent)
-                } else {
-                    startService(intent)
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
                 }
-                Toast.makeText(this, "Service démarré", Toast.LENGTH_SHORT).show()
+                val i = Intent(this, ReminderService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+                running = true
+                Toast.makeText(this, "Rappel démarré", Toast.LENGTH_SHORT).show()
             }
-            updateButtonState()
+            updateToggle()
         }
+        updateToggle()
     }
 
-    private fun countUnreadSms(): Int {
-        return try {
-            val cursor = contentResolver.query(
-                Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID),
-                "${Telephony.Sms.READ} = 0",
-                null,
-                null
-            )
-            val count = cursor?.count ?: 0
-            cursor?.close()
-            count
-        } catch (e: Exception) {
-            -1
-        }
-    }
-
-    private val ringtonePickerLauncher = registerForActivityResult(
+    private val picker = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+    ) { r ->
+        if (r.resultCode == Activity.RESULT_OK) {
+            val uri = r.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
             if (uri != null) {
                 prefs.edit().putString("ringtone_uri", uri.toString()).apply()
-                Toast.makeText(this, "Son mis à jour !", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Son enregistré", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    private fun checkPermissions(): Boolean = PERMISSIONS_REQUIRED.all {
-        ActivityCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
-    }
+    private fun hasAccess(): Boolean =
+        NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
 
-    private fun isServiceRunning(): Boolean {
-        val manager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
-        return manager.getRunningServices(Int.MAX_VALUE).any {
-            ReminderService::class.java.name == it.service.className
-        }
-    }
-
-    private fun updateButtonState() {
-        if (isServiceRunning()) {
-            btnToggle.text = "Arrêter le Service"
-        } else {
-            btnToggle.text = "Démarrer le Service"
-        }
+    private fun updateToggle() {
+        btnToggle.text = if (running) "Arrêter le rappel" else "2. Démarrer le rappel"
     }
 
     override fun onResume() {
         super.onResume()
-        updateButtonState()
+        tvAccess.text = if (hasAccess()) "Accès notifications : OK ✅" else "Accès notifications : À AUTORISER ⚠️"
     }
 
     override fun onDestroy() {
