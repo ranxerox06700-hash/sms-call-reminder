@@ -24,6 +24,9 @@ class ReminderService : Service() {
     private lateinit var prefs: SharedPreferences
     private var currentRingtone: Ringtone? = null
     private val dateFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    
+    // Ajout pour la gestion des jours de la semaine
+    private val dayNames = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
     private val tick = object : Runnable {
         override fun run() {
@@ -52,8 +55,18 @@ class ReminderService : Service() {
     }
 
     private fun check() {
-        val count = AlertState.count()
         val time = dateFormat.format(Date())
+        
+        // 1. VÉRIFICATION DU SILENCE EN PREMIER
+        if (isInSilencePeriod()) {
+            Log.d("ReminderService", "🔕 Période de silence active")
+            notify1(buildNotification("$time — 🔕 Mode silence actif"))
+            if (currentRingtone?.isPlaying == true) currentRingtone?.stop()
+            return // On sort ici, on ne vérifie même pas AlertState
+        }
+
+        // 2. VOTRE LOGIQUE STABLE INTACTE
+        val count = AlertState.count()
         notify1(buildNotification("$time — $count en attente"))
 
         if (count > 0) {
@@ -62,6 +75,38 @@ class ReminderService : Service() {
         } else {
             Log.d("ReminderService", "✅ Silence (aucune notification en attente)")
             if (currentRingtone?.isPlaying == true) currentRingtone?.stop()
+        }
+    }
+
+    // 3. NOUVELLE FONCTION DE VÉRIFICATION DES PLAGES
+    private fun isInSilencePeriod(): Boolean {
+        val calendar = Calendar.getInstance()
+        val currentHour = calendar.get(Calendar.HOUR_OF_DAY)
+        val currentMinute = calendar.get(Calendar.MINUTE)
+        val currentTimeInMinutes = currentHour * 60 + currentMinute
+
+        val dayIndex = when (calendar.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.MONDAY -> 0
+            Calendar.TUESDAY -> 1
+            Calendar.WEDNESDAY -> 2
+            Calendar.THURSDAY -> 3
+            Calendar.FRIDAY -> 4
+            Calendar.SATURDAY -> 5
+            Calendar.SUNDAY -> 6
+            else -> 0
+        }
+
+        val dayName = dayNames[dayIndex]
+        val isEnabled = prefs.getBoolean("silence_enabled_$dayName", false)
+        if (!isEnabled) return false
+
+        val startTime = prefs.getInt("silence_start_$dayName", 22 * 60)
+        val endTime = prefs.getInt("silence_end_$dayName", 7 * 60)
+
+        return if (startTime <= endTime) {
+            currentTimeInMinutes in startTime..endTime
+        } else {
+            currentTimeInMinutes >= startTime || currentTimeInMinutes <= endTime
         }
     }
 
