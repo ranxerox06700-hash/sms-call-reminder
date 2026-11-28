@@ -4,6 +4,7 @@ import android.app.*
 import android.content.ContentResolver
 import android.content.Intent
 import android.content.SharedPreferences
+import android.database.Cursor
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
@@ -32,7 +33,7 @@ class ReminderService : Service() {
     private var notificationCreated = false
     private var lastAlertTime: Long = 0
     
-    private val MIN_ALERT_INTERVAL = 60 * 1000L // 1 minute entre les rappels pour cette méthode
+    private val MIN_ALERT_INTERVAL = 60 * 1000L
 
     private val checkRunnable = object : Runnable {
         override fun run() {
@@ -56,7 +57,7 @@ class ReminderService : Service() {
             startForeground(1, buildNotification("Démarrage..."))
             notificationCreated = true
         }
-        Log.d("ReminderService", "🚀 Service créé (Mode détection par temps)")
+        Log.d("ReminderService", "🚀 Service créé (Mode diagnostic complet)")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -77,10 +78,10 @@ class ReminderService : Service() {
         updateNotificationSilently(currentTime)
         
         val now = System.currentTimeMillis()
-        val hasRecentSms = hasRecentSms()
+        val hasRecentSms = scanAllSmsTables()
         val hasMissedCall = hasMissedCall()
         
-        Log.d("ReminderService", "🔍 Vérif: SMS récent=$hasRecentSms | Appel manqué=$hasMissedCall")
+        Log.d("ReminderService", "🔍 Vérif finale: SMS récent=$hasRecentSms | Appel manqué=$hasMissedCall")
         
         if (hasRecentSms || hasMissedCall) {
             if (now - lastAlertTime >= MIN_ALERT_INTERVAL) {
@@ -98,31 +99,109 @@ class ReminderService : Service() {
         }
     }
 
-    private fun hasRecentSms(): Boolean {
+    private fun scanAllSmsTables(): Boolean {
+        val now = System.currentTimeMillis()
+        val fiveMinutesAgo = now - (5 * 60 * 1000)
+        var foundRecent = false
+        
+        Log.d("ReminderService", "🔬 === SCAN COMPLET DES TABLES SMS ===")
+        Log.d("ReminderService", "⏰ Heure actuelle: $now")
+        Log.d("ReminderService", "⏰ 5 minutes avant: $fiveMinutesAgo")
+        
+        // 1. Scanner Inbox (boîte de réception)
+        foundRecent = foundRecent || scanTable(
+            "Inbox",
+            Telephony.Sms.Inbox.CONTENT_URI,
+            fiveMinutesAgo
+        )
+        
+        // 2. Scanner Sent (envoyés)
+        foundRecent = foundRecent || scanTable(
+            "Sent",
+            Telephony.Sms.Sent.CONTENT_URI,
+            fiveMinutesAgo
+        )
+        
+        // 3. Scanner Drafts (brouillons)
+        foundRecent = foundRecent || scanTable(
+            "Drafts",
+            Telephony.Sms.Draft.CONTENT_URI,
+            fiveMinutesAgo
+        )
+        
+        // 4. Scanner Outbox (boîte d'envoi)
+        foundRecent = foundRecent || scanTable(
+            "Outbox",
+            Uri.parse("content://sms/outbox"),
+            fiveMinutesAgo
+        )
+        
+        // 5. Scanner Conversations
+        foundRecent = foundRecent || scanTable(
+            "Conversations",
+            Uri.parse("content://sms/conversations"),
+            fiveMinutesAgo
+        )
+        
+        Log.d("ReminderService", "🔬 === FIN DU SCAN ===")
+        
+        return foundRecent
+    }
+    
+    private fun scanTable(tableName: String, uri: Uri, fiveMinutesAgo: Long): Boolean {
         return try {
-            // Contournement : Chercher les SMS des 5 dernières minutes, peu importe le statut "lu"
-            val fiveMinutesAgo = System.currentTimeMillis() - (5 * 60 * 1000)
-            
+            // Récupérer les 10 SMS les plus récents de cette table
             val cursor = contentResolver.query(
-                Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE, Telephony.Sms.ADDRESS),
-                "${Telephony.Sms.DATE} > ?",
-                arrayOf(fiveMinutesAgo.toString()),
-                "date DESC"
+                uri,
+                arrayOf(
+                    Telephony.Sms._ID,
+                    Telephony.Sms.DATE,
+                    Telephony.Sms.ADDRESS,
+                    Telephony.Sms.BODY,
+                    Telephony.Sms.READ
+                ),
+                null,
+                null,
+                "date DESC LIMIT 10"
             )
             
-            val count = cursor?.count ?: 0
-            if (count > 0 && cursor != null && cursor.moveToFirst()) {
-                val address = cursor.getString(2) ?: "Inconnu"
-                val date = cursor.getLong(1)
-                Log.d("ReminderService", "📱 SMS RÉCENT (5min) TROUVÉ ! De: '$address', Date: $date")
+            if (cursor != null) {
+                Log.d("ReminderService", "📂 Table '$tableName': ${cursor.count} SMS trouvés")
+                
+                var recentCount = 0
+                if (cursor.moveToFirst()) {
+                    do {
+                        val id = cursor.getLong(0)
+                        val date = cursor.getLong(1)
+                        val address = cursor.getString(2) ?: "Inconnu"
+                        val body = cursor.getString(3) ?: ""
+                        val read = cursor.getInt(4)
+                        
+                        val isRecent = date > fiveMinutesAgo
+                        val timeAgo = (System.currentTimeMillis() - date) / 1000 / 60
+                        
+                        if (isRecent) {
+                            recentCount++
+                            Log.d("ReminderService", "  🆕 SMS RÉCENT #$id: De='$address', Il y a ${timeAgo}min, Lu=$read, Message='${body.take(30)}...'")
+                        } else if (recentCount == 0) {
+                            // Afficher seulement le premier SMS ancien pour voir l'âge
+                            Log.d("ReminderService", "  📜 SMS ancien #$id: De='$address', Il y a ${timeAgo}min, Lu=$read")
+                        }
+                    } while (cursor.moveToNext())
+                }
+                
+                if (recentCount > 0) {
+                    Log.d("ReminderService", "✅ Table '$tableName': $recentCount SMS récents trouvés !")
+                }
+                
+                cursor.close()
+                recentCount > 0
             } else {
-                Log.d("ReminderService", "⚪ Aucun SMS reçu dans les 5 dernières minutes")
+                Log.d("ReminderService", "❌ Table '$tableName': Curseur null")
+                false
             }
-            cursor?.close()
-            count > 0
-        } catch (e: Exception) { 
-            Log.e("ReminderService", "❌ Erreur SMS", e)
+        } catch (e: Exception) {
+            Log.e("ReminderService", "❌ Table '$tableName': Erreur - ${e.message}")
             false
         }
     }
