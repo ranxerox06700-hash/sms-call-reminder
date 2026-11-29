@@ -25,11 +25,6 @@ import java.io.File
 
 class MainActivity : AppCompatActivity() {
     private val PERMISSIONS_REQUIRED = arrayOf(Manifest.permission.POST_NOTIFICATIONS)
-    private val EXTRA_PERMISSIONS = arrayOf(
-        Manifest.permission.READ_PHONE_STATE,
-        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO 
-        else Manifest.permission.READ_EXTERNAL_STORAGE
-    )
     private lateinit var prefs: SharedPreferences
     private lateinit var btnToggle: Button
     private var testRingtone: Ringtone? = null
@@ -84,7 +79,6 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SilenceConfigActivity::class.java))
         }
 
-        // Sonnerie aléatoire
         switchRandomRingtone.isChecked = prefs.getBoolean("random_ringtone_enabled", false)
         switchRandomRingtone.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("random_ringtone_enabled", isChecked).apply()
@@ -95,55 +89,48 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Bouton de test avec debug complet
         btnTestRandomRingtone.setOnClickListener {
-            Toast.makeText(this, "🔍 Vérification du dossier...", Toast.LENGTH_SHORT).show()
-            
-            // Vérifier les permissions
-            val hasPhone = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-            val hasStorage = if (Build.VERSION.SDK_INT >= 33) {
-                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+            // Vérifier l'accès à tous les fichiers (obligatoire sur Android 11+)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                if (!Environment.isExternalStorageManager()) {
+                    Toast.makeText(this, "⚠️ Activez 'Accès à tous les fichiers' dans les paramètres", Toast.LENGTH_LONG).show()
+                    try {
+                        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                        startActivity(intent)
+                    } catch (e: Exception) {
+                        val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                        startActivity(intent)
+                    }
+                    return@setOnClickListener
+                }
             } else {
-                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+                // Android 10 et inférieur
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                    Toast.makeText(this, "⚠️ Autorisez l'accès au stockage", Toast.LENGTH_LONG).show()
+                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 202)
+                    return@setOnClickListener
+                }
             }
             
-            Toast.makeText(this, "📱 Téléphone: ${if (hasPhone) "✅" else "❌"} | Stockage: ${if (hasStorage) "✅" else "❌"}", Toast.LENGTH_LONG).show()
-            
-            if (!hasPhone || !hasStorage) {
-                Toast.makeText(this, "⚠️ Permissions manquantes, demande en cours...", Toast.LENGTH_LONG).show()
-                ActivityCompat.requestPermissions(this, EXTRA_PERMISSIONS, 202)
+            // Vérifier le téléphone
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "⚠️ Autorisez l'accès au téléphone", Toast.LENGTH_LONG).show()
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_PHONE_STATE), 203)
                 return@setOnClickListener
             }
             
-            // Tester la lecture du dossier
-            val dir = File(Environment.getExternalStorageDirectory(), "Ringtones/Random Ringtones")
-            if (!dir.exists()) {
-                Toast.makeText(this, "❌ Dossier introuvable: ${dir.absolutePath}", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
-            
-            val files = dir.listFiles()?.filter { 
-                it.isFile && (it.name.endsWith(".mp3", ignoreCase = true) || 
-                             it.name.endsWith(".wav", ignoreCase = true) ||
-                             it.name.endsWith(".ogg", ignoreCase = true))
-            } ?: emptyList()
-            
-            if (files.isEmpty()) {
-                Toast.makeText(this, "❌ Aucun fichier audio dans le dossier", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
-            
-            Toast.makeText(this, "✅ ${files.size} fichier(s) trouvé(s) ! Lecture...", Toast.LENGTH_SHORT).show()
-            
+            // Tout est OK, lancer le test
             val intent = Intent(this, RingtoneRandomizerService::class.java)
             intent.action = "START"
             startForegroundService(intent)
+            Toast.makeText(this, "🎵 Test : sonnerie aléatoire pendant 5s", Toast.LENGTH_SHORT).show()
             
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 val stopIntent = Intent(this, RingtoneRandomizerService::class.java)
                 stopIntent.action = "STOP"
                 startService(stopIntent)
-                Toast.makeText(this, "✅ Test terminé", Toast.LENGTH_SHORT).show()
             }, 5000)
         }
 
