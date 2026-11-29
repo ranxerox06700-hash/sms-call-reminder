@@ -11,6 +11,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.Settings
 import android.widget.Button
 import android.widget.SeekBar
@@ -20,6 +21,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
     private val PERMISSIONS_REQUIRED = arrayOf(Manifest.permission.POST_NOTIFICATIONS)
@@ -30,7 +32,6 @@ class MainActivity : AppCompatActivity() {
     )
     private lateinit var prefs: SharedPreferences
     private lateinit var btnToggle: Button
-    private lateinit var switchRandomRingtone: Switch
     private var testRingtone: Ringtone? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,7 +45,7 @@ class MainActivity : AppCompatActivity() {
         val btnChooseSound = findViewById<Button>(R.id.btnChooseSound)
         val btnSilenceConfig = findViewById<Button>(R.id.btnSilenceConfig)
         val btnToggle = findViewById<Button>(R.id.btnToggle)
-        switchRandomRingtone = findViewById<Switch>(R.id.switchRandomRingtone)
+        val switchRandomRingtone = findViewById<Switch>(R.id.switchRandomRingtone)
         val btnTestRandomRingtone = findViewById<Button>(R.id.btnTestRandomRingtone)
         this.btnToggle = btnToggle
 
@@ -83,7 +84,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SilenceConfigActivity::class.java))
         }
 
-        // Sonnerie aléatoire - activation libre sans vérification immédiate
+        // Sonnerie aléatoire
         switchRandomRingtone.isChecked = prefs.getBoolean("random_ringtone_enabled", false)
         switchRandomRingtone.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("random_ringtone_enabled", isChecked).apply()
@@ -94,20 +95,55 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Bouton de test avec debug complet
         btnTestRandomRingtone.setOnClickListener {
-            if (!checkExtraPermissions()) {
-                Toast.makeText(this, "Autorisez l'accès au téléphone et aux fichiers audio", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "🔍 Vérification du dossier...", Toast.LENGTH_SHORT).show()
+            
+            // Vérifier les permissions
+            val hasPhone = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+            val hasStorage = if (Build.VERSION.SDK_INT >= 33) {
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+            } else {
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+            }
+            
+            Toast.makeText(this, "📱 Téléphone: ${if (hasPhone) "✅" else "❌"} | Stockage: ${if (hasStorage) "✅" else "❌"}", Toast.LENGTH_LONG).show()
+            
+            if (!hasPhone || !hasStorage) {
+                Toast.makeText(this, "⚠️ Permissions manquantes, demande en cours...", Toast.LENGTH_LONG).show()
                 ActivityCompat.requestPermissions(this, EXTRA_PERMISSIONS, 202)
                 return@setOnClickListener
             }
+            
+            // Tester la lecture du dossier
+            val dir = File(Environment.getExternalStorageDirectory(), "Ringtones/Random Ringtones")
+            if (!dir.exists()) {
+                Toast.makeText(this, "❌ Dossier introuvable: ${dir.absolutePath}", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            
+            val files = dir.listFiles()?.filter { 
+                it.isFile && (it.name.endsWith(".mp3", ignoreCase = true) || 
+                             it.name.endsWith(".wav", ignoreCase = true) ||
+                             it.name.endsWith(".ogg", ignoreCase = true))
+            } ?: emptyList()
+            
+            if (files.isEmpty()) {
+                Toast.makeText(this, "❌ Aucun fichier audio dans le dossier", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            
+            Toast.makeText(this, "✅ ${files.size} fichier(s) trouvé(s) ! Lecture...", Toast.LENGTH_SHORT).show()
+            
             val intent = Intent(this, RingtoneRandomizerService::class.java)
             intent.action = "START"
             startForegroundService(intent)
-            Toast.makeText(this, "🎵 Test : sonnerie aléatoire pendant 5s", Toast.LENGTH_SHORT).show()
+            
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 val stopIntent = Intent(this, RingtoneRandomizerService::class.java)
                 stopIntent.action = "STOP"
                 startService(stopIntent)
+                Toast.makeText(this, "✅ Test terminé", Toast.LENGTH_SHORT).show()
             }, 5000)
         }
 
@@ -156,10 +192,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkPermissions(): Boolean = PERMISSIONS_REQUIRED.all { 
-        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED 
-    }
-    
-    private fun checkExtraPermissions(): Boolean = EXTRA_PERMISSIONS.all { 
         ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED 
     }
     
