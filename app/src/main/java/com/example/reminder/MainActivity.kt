@@ -11,17 +11,14 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.provider.Settings
 import android.widget.Button
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import java.io.File
 
 class MainActivity : AppCompatActivity() {
     private val PERMISSIONS_REQUIRED = arrayOf(Manifest.permission.POST_NOTIFICATIONS)
@@ -39,10 +36,7 @@ class MainActivity : AppCompatActivity() {
         val btnTestSound = findViewById<Button>(R.id.btnTestSound)
         val btnChooseSound = findViewById<Button>(R.id.btnChooseSound)
         val btnSilenceConfig = findViewById<Button>(R.id.btnSilenceConfig)
-        val btnToggle = findViewById<Button>(R.id.btnToggle)
-        val switchRandomRingtone = findViewById<Switch>(R.id.switchRandomRingtone)
-        val btnTestRandomRingtone = findViewById<Button>(R.id.btnTestRandomRingtone)
-        this.btnToggle = btnToggle
+        btnToggle = findViewById<Button>(R.id.btnToggle)
 
         val savedInterval = prefs.getInt("interval", 1)
         seekBar.progress = savedInterval
@@ -77,61 +71,6 @@ class MainActivity : AppCompatActivity() {
 
         btnSilenceConfig.setOnClickListener {
             startActivity(Intent(this, SilenceConfigActivity::class.java))
-        }
-
-        switchRandomRingtone.isChecked = prefs.getBoolean("random_ringtone_enabled", false)
-        switchRandomRingtone.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean("random_ringtone_enabled", isChecked).apply()
-            if (isChecked) {
-                Toast.makeText(this, "✅ Sonnerie aléatoire activée", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "Sonnerie aléatoire désactivée", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        btnTestRandomRingtone.setOnClickListener {
-            // Vérifier l'accès à tous les fichiers (obligatoire sur Android 11+)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                if (!Environment.isExternalStorageManager()) {
-                    Toast.makeText(this, "⚠️ Activez 'Accès à tous les fichiers' dans les paramètres", Toast.LENGTH_LONG).show()
-                    try {
-                        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                            data = Uri.parse("package:$packageName")
-                        }
-                        startActivity(intent)
-                    } catch (e: Exception) {
-                        val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                        startActivity(intent)
-                    }
-                    return@setOnClickListener
-                }
-            } else {
-                // Android 10 et inférieur
-                if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                    Toast.makeText(this, "⚠️ Autorisez l'accès au stockage", Toast.LENGTH_LONG).show()
-                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 202)
-                    return@setOnClickListener
-                }
-            }
-            
-            // Vérifier le téléphone
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(this, "⚠️ Autorisez l'accès au téléphone", Toast.LENGTH_LONG).show()
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_PHONE_STATE), 203)
-                return@setOnClickListener
-            }
-            
-            // Tout est OK, lancer le test
-            val intent = Intent(this, RingtoneRandomizerService::class.java)
-            intent.action = "START"
-            startForegroundService(intent)
-            Toast.makeText(this, "🎵 Test : sonnerie aléatoire pendant 5s", Toast.LENGTH_SHORT).show()
-            
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                val stopIntent = Intent(this, RingtoneRandomizerService::class.java)
-                stopIntent.action = "STOP"
-                startService(stopIntent)
-            }, 5000)
         }
 
         updateButtonState()
