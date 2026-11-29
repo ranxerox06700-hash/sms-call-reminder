@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -22,6 +23,11 @@ import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
     private val PERMISSIONS_REQUIRED = arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+    private val EXTRA_PERMISSIONS = arrayOf(
+        Manifest.permission.READ_PHONE_STATE,
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO 
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+    )
     private lateinit var prefs: SharedPreferences
     private lateinit var btnToggle: Button
     private var testRingtone: Ringtone? = null
@@ -36,7 +42,10 @@ class MainActivity : AppCompatActivity() {
         val btnTestSound = findViewById<Button>(R.id.btnTestSound)
         val btnChooseSound = findViewById<Button>(R.id.btnChooseSound)
         val btnSilenceConfig = findViewById<Button>(R.id.btnSilenceConfig)
-        btnToggle = findViewById<Button>(R.id.btnToggle)
+        val btnToggle = findViewById<Button>(R.id.btnToggle)
+        val switchRandomRingtone = findViewById<Switch>(R.id.switchRandomRingtone)
+        val btnTestRandomRingtone = findViewById<Button>(R.id.btnTestRandomRingtone)
+        this.btnToggle = btnToggle
 
         val savedInterval = prefs.getInt("interval", 1)
         seekBar.progress = savedInterval
@@ -73,6 +82,39 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SilenceConfigActivity::class.java))
         }
 
+        // Sonnerie aléatoire
+        switchRandomRingtone.isChecked = prefs.getBoolean("random_ringtone_enabled", false)
+        switchRandomRingtone.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("random_ringtone_enabled", isChecked).apply()
+            if (isChecked) {
+                if (!checkExtraPermissions()) {
+                    Toast.makeText(this, "Autorisez l'accès au téléphone et aux fichiers audio", Toast.LENGTH_LONG).show()
+                    ActivityCompat.requestPermissions(this, EXTRA_PERMISSIONS, 202)
+                } else {
+                    Toast.makeText(this, "✅ Sonnerie aléatoire activée", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                Toast.makeText(this, "Sonnerie aléatoire désactivée", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnTestRandomRingtone.setOnClickListener {
+            if (!checkExtraPermissions()) {
+                Toast.makeText(this, "Autorisez d'abord l'accès aux fichiers", Toast.LENGTH_LONG).show()
+                ActivityCompat.requestPermissions(this, EXTRA_PERMISSIONS, 202)
+                return@setOnClickListener
+            }
+            val intent = Intent(this, RingtoneRandomizerService::class.java)
+            intent.action = "START"
+            startForegroundService(intent)
+            Toast.makeText(this, "🎵 Test : sonnerie aléatoire pendant 5s", Toast.LENGTH_SHORT).show()
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                val stopIntent = Intent(this, RingtoneRandomizerService::class.java)
+                stopIntent.action = "STOP"
+                startService(stopIntent)
+            }, 5000)
+        }
+
         updateButtonState()
         btnToggle.setOnClickListener {
             if (isServiceRunning()) {
@@ -84,13 +126,11 @@ class MainActivity : AppCompatActivity() {
                     ActivityCompat.requestPermissions(this, PERMISSIONS_REQUIRED, 101)
                     return@setOnClickListener
                 }
-                
                 if (!hasNotificationAccess()) {
                     Toast.makeText(this, "Activez l'accès aux notifications", Toast.LENGTH_LONG).show()
                     openNotificationAccessSettings()
                     return@setOnClickListener
                 }
-                
                 val intent = Intent(this, ReminderService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
                 Toast.makeText(this, "Service démarré", Toast.LENGTH_SHORT).show()
@@ -120,6 +160,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkPermissions(): Boolean = PERMISSIONS_REQUIRED.all { 
+        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED 
+    }
+    
+    private fun checkExtraPermissions(): Boolean = EXTRA_PERMISSIONS.all { 
         ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED 
     }
     

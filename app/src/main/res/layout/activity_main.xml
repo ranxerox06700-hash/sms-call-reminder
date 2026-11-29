@@ -70,5 +70,42 @@
             android:textSize="16sp"
             android:padding="12dp" />
 
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#CCCCCC"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="16dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="🎲 Sonnerie aléatoire pour appels entrants"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Dossier : Random Ringtones"
+            android:textSize="12sp"
+            android:textColor="#666666"
+            android:layout_marginTop="4dp" />
+
+        <Switch
+            android:id="@+id/switchRandomRingtone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Activer la sonnerie aléatoire"
+            android:layout_marginTop="12dp"
+            android:padding="8dp" />
+
+        <Button
+            android:id="@+id/btnTestRandomRingtone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="🎵 Tester (5 secondes)"
+            android:layout_marginTop="8dp" />
+
     </LinearLayout>
 </ScrollView>
