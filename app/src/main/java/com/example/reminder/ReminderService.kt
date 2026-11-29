@@ -83,20 +83,27 @@ class ReminderService : Service() {
             val labels = AlertState.labels()
             val notificationId = (System.currentTimeMillis() / 1000).toInt()
             
+            // Ouvrir l'app au tap
+            val openIntent = Intent(this, MainActivity::class.java)
+            openIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            val pendingIntent = PendingIntent.getActivity(this, 0, openIntent, 
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            
             val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 Notification.Builder(this, alertChannelId) else Notification.Builder(this)
                 
             val notification = b
                 .setContentTitle("🔔 Rappel SMS/Appels")
-                .setContentText("$count notification(s) en attente : $labels")
-                .setStyle(Notification.BigTextStyle().bigText("$count notification(s) en attente :\n$labels"))
+                .setContentText("$count notification(s) en attente")
+                .setStyle(Notification.BigTextStyle().bigText("Notifications en attente :\n$labels"))
                 .setSmallIcon(R.drawable.ic_bell)
-                .setPriority(Notification.PRIORITY_MAX)
-                .setCategory(Notification.CATEGORY_ALARM)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setCategory(Notification.CATEGORY_MESSAGE)  // MESSAGE au lieu de ALARM pour les montres
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(false)
-                .setDefaults(Notification.DEFAULT_VIBRATE or Notification.DEFAULT_LIGHTS)
+                .setContentIntent(pendingIntent)
                 .setVibrate(longArrayOf(0, 500, 200, 500, 200, 500))
+                .setLights(0xFF0000, 300, 1000)
                 .build()
             
             getSystemService(NotificationManager::class.java).notify(notificationId, notification)
@@ -176,6 +183,8 @@ class ReminderService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val c = NotificationChannel(alertChannelId, "Alertes (montres & appareils)", NotificationManager.IMPORTANCE_HIGH)
             c.enableVibration(true)
+            c.enableLights(true)
+            c.lockscreenVisibility = Notification.VISIBILITY_PUBLIC  // Visible sur écran de verrouillage et montres
             c.setSound(
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
                 android.media.AudioAttributes.Builder()
