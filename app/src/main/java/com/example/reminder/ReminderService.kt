@@ -26,34 +26,8 @@ class ReminderService : Service() {
     private lateinit var prefs: SharedPreferences
     private var currentRingtone: Ringtone? = null
     private val dateFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-
+    
     private val dayNames = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-
-    // --- Torche ---
-    private var torchId: String? = null
-    private var torchOn = false
-    private var torchTicks = 0
-
-    private val torchBlink = object : Runnable {
-        override fun run() {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-            try {
-                val cm = getSystemService(CameraManager::class.java)
-                val id = torchId ?: return
-                torchOn = !torchOn
-                cm.setTorchMode(id, torchOn)
-                torchTicks++
-                if (torchTicks >= 12) {   // 12 x 200 ms = 2,4 s
-                    cm.setTorchMode(id, false)
-                    torchOn = false
-                } else {
-                    handler.postDelayed(this, 200)
-                }
-            } catch (e: Exception) {
-                Log.e("ReminderService", "Erreur torche", e)
-            }
-        }
-    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -69,18 +43,6 @@ class ReminderService : Service() {
         prefs = getSharedPreferences("ReminderPrefs", MODE_PRIVATE)
         createChannel()
         createAlertChannel()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                val cm = getSystemService(CameraManager::class.java)
-                torchId = cm.cameraIdList.firstOrNull { id ->
-                    cm.getCameraCharacteristics(id)
-                        .get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-                }
-                Log.d("ReminderService", "🔦 Torche détectée : $torchId")
-            } catch (e: Exception) {
-                Log.e("ReminderService", "Pas de torche", e)
-            }
-        }
         startForeground(1, buildNotification("Démarrage…"))
         Log.d("ReminderService", "🚀 Service démarré")
     }
@@ -96,21 +58,31 @@ class ReminderService : Service() {
 
     private fun check() {
         val time = dateFormat.format(Date())
-
+        
         if (isInSilencePeriod()) {
             Log.d("ReminderService", "🔕 Période de silence active")
             notify1(buildNotification("$time — 🔕 Mode silence actif"))
             if (currentRingtone?.isPlaying == true) currentRingtone?.stop()
-            return
+            return 
         }
 
         val count = AlertState.count()
         notify1(buildNotification("$time — $count en attente"))
 
         if (count > 0) {
-            Log.d("ReminderService", "🔔 RAPPEL ($count) : ${AlertState.labels()}")
-            sendAlertNotification(count)
-            playSound()
+            val smsCount = AlertState.countByCategory(AlertState.CATEGORY_SMS)
+            val callCount = AlertState.countByCategory(AlertState.CATEGORY_CALL)
+            
+            Log.d("ReminderService", "🔔 RAPPEL : SMS=$smsCount | Appels=$callCount")
+            
+            val message = buildString {
+                if (smsCount > 0) append("$smsCount SMS")
+                if (smsCount > 0 && callCount > 0) append(" + ")
+                if (callCount > 0) append("$callCount appel(s)")
+            }
+            
+            sendAlertNotification(count, message)
+            playSoundForCategory(smsCount > 0, callCount > 0)
             flashTorch()
             flashScreen()
         } else {
@@ -119,13 +91,107 @@ class ReminderService : Service() {
         }
     }
 
+    private fun playSoundForCategory(hasSms: Boolean, hasCall: Boolean) {
+        try {
+            currentRingtone?.stop()
+            
+            val uri: Uri = when {
+                hasSms && hasCall -> {
+                    playSmsThenCall()
+                    return
+                }
+                hasSms -> {
+                    val s = prefs.getString("ringtone_sms_uri", null)
+                    if (!s.isNullOrEmpty()) Uri.parse(s) 
+                    else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                }
+                hasCall -> {
+                    val s = prefs.getString("ringtone_call_uri", null)
+                    if (!s.isNullOrEmpty()) Uri.parse(s) 
+                    else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                }
+                else -> {
+                    val s = prefs.getString("ringtone_sms_uri", null)
+                    if (!s.isNullOrEmpty()) Uri.parse(s) 
+                    else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                }
+            }
+            
+            currentRingtone = RingtoneManager.getRingtone(applicationContext, uri)
+            currentRingtone?.play()
+            vibrate()
+        } catch (e: Exception) {
+            Log.e("ReminderService", "Erreur son", e)
+        }
+    }
+    
+    private fun playSmsThenCall() {
+        try {
+            val smsUriStr = prefs.getString("ringtone_sms_uri", null)
+            val smsUri = if (!smsUriStr.isNullOrEmpty()) Uri.parse(smsUriStr) 
+                         else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            currentRingtone = RingtoneManager.getRingtone(applicationContext, smsUri)
+            currentRingtone?.play()
+            vibrate()
+            Log.d("ReminderService", "🔔 Sonnerie SMS jouée")
+            
+            handler.postDelayed({
+                try {
+                    currentRingtone?.stop()
+                    val callUriStr = prefs.getString("ringtone_call_uri", null)
+                    val callUri = if (!callUriStr.isNullOrEmpty()) Uri.parse(callUriStr) 
+                                  else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                    currentRingtone = RingtoneManager.getRingtone(applicationContext, callUri)
+                    currentRingtone?.play()
+                    vibrate()
+                    Log.d("ReminderService", "📞 Sonnerie appel jouée")
+                } catch (e: Exception) {
+                    Log.e("ReminderService", "Erreur sonnerie appel", e)
+                }
+            }, 3000)
+        } catch (e: Exception) {
+            Log.e("ReminderService", "Erreur playSmsThenCall", e)
+        }
+    }
+    
+    private fun vibrate() {
+        val v = getSystemService(Vibrator::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            v?.vibrate(VibrationEffect.createOneShot(700, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            @Suppress("DEPRECATION") v?.vibrate(700)
+        }
+    }
+
     private fun flashTorch() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-        if (torchId == null) return
-        handler.removeCallbacks(torchBlink)
-        torchOn = false
-        torchTicks = 0
-        handler.post(torchBlink)
+        try {
+            val cm = getSystemService(CameraManager::class.java)
+            val id = cm.cameraIdList.firstOrNull { 
+                cm.getCameraCharacteristics(it)
+                    .get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return
+            
+            var on = false
+            var ticks = 0
+            val blink = object : Runnable {
+                override fun run() {
+                    if (ticks >= 12) {
+                        try { cm.setTorchMode(id, false) } catch (e: Exception) {}
+                        return
+                    }
+                    try {
+                        cm.setTorchMode(id, on)
+                        on = !on
+                        ticks++
+                        handler.postDelayed(this, 200)
+                    } catch (e: Exception) {}
+                }
+            }
+            handler.post(blink)
+        } catch (e: Exception) {
+            Log.e("ReminderService", "Erreur torche", e)
+        }
     }
 
     private fun flashScreen() {
@@ -138,7 +204,7 @@ class ReminderService : Service() {
         }
     }
 
-    private fun sendAlertNotification(count: Int) {
+    private fun sendAlertNotification(count: Int, message: String) {
         try {
             val labels = AlertState.labels()
             val notificationId = (System.currentTimeMillis() / 1000).toInt()
@@ -152,9 +218,9 @@ class ReminderService : Service() {
                 Notification.Builder(this, alertChannelId) else Notification.Builder(this)
 
             val notification = b
-                .setContentTitle("🔔 Rappel SMS/Appels")
-                .setContentText("$count notification(s) en attente")
-                .setStyle(Notification.BigTextStyle().bigText("Notifications en attente :\n$labels"))
+                .setContentTitle("🔔 Rappel : $message")
+                .setContentText(labels)
+                .setStyle(Notification.BigTextStyle().bigText(labels))
                 .setSmallIcon(R.drawable.ic_bell)
                 .setPriority(Notification.PRIORITY_HIGH)
                 .setCategory(Notification.CATEGORY_MESSAGE)
@@ -166,9 +232,8 @@ class ReminderService : Service() {
                 .build()
 
             getSystemService(NotificationManager::class.java).notify(notificationId, notification)
-            Log.d("ReminderService", "📱 Notification d'alerte envoyée (ID: $notificationId)")
         } catch (e: Exception) {
-            Log.e("ReminderService", "Erreur notification alerte", e)
+            Log.e("ReminderService", "Erreur notification", e)
         }
     }
 
@@ -200,34 +265,10 @@ class ReminderService : Service() {
         }
     }
 
-    private fun playSound() {
-        try {
-            currentRingtone?.stop()
-            val s = prefs.getString("ringtone_uri", null)
-            val uri = if (!s.isNullOrEmpty()) Uri.parse(s)
-                      else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            currentRingtone = RingtoneManager.getRingtone(applicationContext, uri)
-            currentRingtone?.play()
-
-            val v = getSystemService(Vibrator::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                v?.vibrate(VibrationEffect.createOneShot(700, VibrationEffect.DEFAULT_AMPLITUDE))
-            } else {
-                @Suppress("DEPRECATION") v?.vibrate(700)
-            }
-        } catch (e: Exception) {
-            Log.e("ReminderService", "Erreur son", e)
-        }
-    }
-
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(tick)
-        handler.removeCallbacks(torchBlink)
         currentRingtone?.stop()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && torchId != null) {
-            try { getSystemService(CameraManager::class.java).setTorchMode(torchId!!, false) } catch (e: Exception) {}
-        }
     }
 
     private fun createChannel() {

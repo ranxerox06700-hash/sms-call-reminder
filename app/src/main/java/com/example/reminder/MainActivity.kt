@@ -33,8 +33,8 @@ class MainActivity : AppCompatActivity() {
 
         val seekBar = findViewById<SeekBar>(R.id.seekBarInterval)
         val tvInterval = findViewById<TextView>(R.id.tvInterval)
-        val btnTestSound = findViewById<Button>(R.id.btnTestSound)
-        val btnChooseSound = findViewById<Button>(R.id.btnChooseSound)
+        val btnChooseSmsSound = findViewById<Button>(R.id.btnChooseSmsSound)
+        val btnChooseCallSound = findViewById<Button>(R.id.btnChooseCallSound)
         val btnSilenceConfig = findViewById<Button>(R.id.btnSilenceConfig)
         btnToggle = findViewById<Button>(R.id.btnToggle)
 
@@ -51,22 +51,28 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
-        btnTestSound.setOnClickListener {
-            testRingtone?.stop()
-            val s = prefs.getString("ringtone_uri", null)
-            val uri = if (!s.isNullOrEmpty()) Uri.parse(s) else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            testRingtone = RingtoneManager.getRingtone(this, uri)
-            testRingtone?.play()
-            Toast.makeText(this, "Son en cours...", Toast.LENGTH_SHORT).show()
+        btnChooseSmsSound.setOnClickListener {
+            val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choisir sonnerie SMS")
+                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                val current = prefs.getString("ringtone_sms_uri", null)
+                if (current != null) putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(current))
+            }
+            smsRingtonePickerLauncher.launch(intent)
         }
 
-        btnChooseSound.setOnClickListener {
+        btnChooseCallSound.setOnClickListener {
             val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
-                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choisir le son")
+                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choisir sonnerie Appels")
                 putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                val current = prefs.getString("ringtone_call_uri", null)
+                if (current != null) putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(current))
             }
-            ringtonePickerLauncher.launch(intent)
+            callRingtonePickerLauncher.launch(intent)
         }
 
         btnSilenceConfig.setOnClickListener {
@@ -107,12 +113,26 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     }
 
-    private val ringtonePickerLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+    private val smsRingtonePickerLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
             if (uri != null) {
-                prefs.edit().putString("ringtone_uri", uri.toString()).apply()
-                Toast.makeText(this, "Son mis à jour !", Toast.LENGTH_SHORT).show()
+                prefs.edit().putString("ringtone_sms_uri", uri.toString()).apply()
+                Toast.makeText(this, "✅ Sonnerie SMS enregistrée !", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private val callRingtonePickerLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            if (uri != null) {
+                prefs.edit().putString("ringtone_call_uri", uri.toString()).apply()
+                Toast.makeText(this, "✅ Sonnerie Appels enregistrée !", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -127,7 +147,7 @@ class MainActivity : AppCompatActivity() {
     }
     
     private fun updateButtonState() {
-        btnToggle.text = if (isServiceRunning()) "Arrêter le Service" else "Démarrer le Service"
+        btnToggle.text = if (isServiceRunning()) "Arrêter le Service" else "Demarrer le Service"
     }
     
     override fun onResume() { super.onResume(); updateButtonState() }
