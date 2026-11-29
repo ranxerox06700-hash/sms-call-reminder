@@ -21,6 +21,7 @@ class ReminderService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var intervalMillis: Long = 60_000L
     private val channelId = "reminder_channel"
+    private val alertChannelId = "alert_channel"
     private lateinit var prefs: SharedPreferences
     private var currentRingtone: Ringtone? = null
     private val dateFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
@@ -40,6 +41,7 @@ class ReminderService : Service() {
         super.onCreate()
         prefs = getSharedPreferences("ReminderPrefs", MODE_PRIVATE)
         createChannel()
+        createAlertChannel()
         startForeground(1, buildNotification("Démarrage…"))
         Log.d("ReminderService", "🚀 Service démarré")
     }
@@ -56,7 +58,6 @@ class ReminderService : Service() {
     private fun check() {
         val time = dateFormat.format(Date())
         
-        // VÉRIFICATION DU SILENCE EN PREMIER
         if (isInSilencePeriod()) {
             Log.d("ReminderService", "🔕 Période de silence active")
             notify1(buildNotification("$time — 🔕 Mode silence actif"))
@@ -64,16 +65,44 @@ class ReminderService : Service() {
             return 
         }
 
-        // LOGIQUE STABLE INTACTE
         val count = AlertState.count()
         notify1(buildNotification("$time — $count en attente"))
 
         if (count > 0) {
             Log.d("ReminderService", "🔔 RAPPEL ($count) : ${AlertState.labels()}")
+            sendAlertNotification(count)
             playSound()
         } else {
             Log.d("ReminderService", "✅ Silence (aucune notification en attente)")
             if (currentRingtone?.isPlaying == true) currentRingtone?.stop()
+        }
+    }
+
+    private fun sendAlertNotification(count: Int) {
+        try {
+            val labels = AlertState.labels()
+            val notificationId = (System.currentTimeMillis() / 1000).toInt()
+            
+            val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                Notification.Builder(this, alertChannelId) else Notification.Builder(this)
+                
+            val notification = b
+                .setContentTitle("🔔 Rappel SMS/Appels")
+                .setContentText("$count notification(s) en attente : $labels")
+                .setStyle(Notification.BigTextStyle().bigText("$count notification(s) en attente :\n$labels"))
+                .setSmallIcon(R.drawable.ic_bell)
+                .setPriority(Notification.PRIORITY_MAX)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(false)
+                .setDefaults(Notification.DEFAULT_VIBRATE or Notification.DEFAULT_LIGHTS)
+                .setVibrate(longArrayOf(0, 500, 200, 500, 200, 500))
+                .build()
+            
+            getSystemService(NotificationManager::class.java).notify(notificationId, notification)
+            Log.d("ReminderService", "📱 Notification d'alerte envoyée (ID: $notificationId)")
+        } catch (e: Exception) {
+            Log.e("ReminderService", "Erreur notification alerte", e)
         }
     }
 
@@ -139,6 +168,21 @@ class ReminderService : Service() {
             val c = NotificationChannel(channelId, "Surveillance", NotificationManager.IMPORTANCE_LOW)
             c.setSound(null, null)
             c.enableVibration(false)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(c)
+        }
+    }
+
+    private fun createAlertChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val c = NotificationChannel(alertChannelId, "Alertes (montres & appareils)", NotificationManager.IMPORTANCE_HIGH)
+            c.enableVibration(true)
+            c.setSound(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
             getSystemService(NotificationManager::class.java).createNotificationChannel(c)
         }
     }
