@@ -30,6 +30,7 @@ class MainActivity : AppCompatActivity() {
     )
     private lateinit var prefs: SharedPreferences
     private lateinit var btnToggle: Button
+    private lateinit var switchRandomRingtone: Switch
     private var testRingtone: Ringtone? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,7 +44,7 @@ class MainActivity : AppCompatActivity() {
         val btnChooseSound = findViewById<Button>(R.id.btnChooseSound)
         val btnSilenceConfig = findViewById<Button>(R.id.btnSilenceConfig)
         val btnToggle = findViewById<Button>(R.id.btnToggle)
-        val switchRandomRingtone = findViewById<Switch>(R.id.switchRandomRingtone)
+        switchRandomRingtone = findViewById<Switch>(R.id.switchRandomRingtone)
         val btnTestRandomRingtone = findViewById<Button>(R.id.btnTestRandomRingtone)
         this.btnToggle = btnToggle
 
@@ -82,17 +83,12 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SilenceConfigActivity::class.java))
         }
 
-        // Sonnerie aléatoire
+        // Sonnerie aléatoire - activation libre sans vérification immédiate
         switchRandomRingtone.isChecked = prefs.getBoolean("random_ringtone_enabled", false)
         switchRandomRingtone.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("random_ringtone_enabled", isChecked).apply()
             if (isChecked) {
-                if (!checkExtraPermissions()) {
-                    Toast.makeText(this, "Autorisez l'accès au téléphone et aux fichiers audio", Toast.LENGTH_LONG).show()
-                    ActivityCompat.requestPermissions(this, EXTRA_PERMISSIONS, 202)
-                } else {
-                    Toast.makeText(this, "✅ Sonnerie aléatoire activée", Toast.LENGTH_SHORT).show()
-                }
+                Toast.makeText(this, "✅ Sonnerie aléatoire activée", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, "Sonnerie aléatoire désactivée", Toast.LENGTH_SHORT).show()
             }
@@ -100,7 +96,7 @@ class MainActivity : AppCompatActivity() {
 
         btnTestRandomRingtone.setOnClickListener {
             if (!checkExtraPermissions()) {
-                Toast.makeText(this, "Autorisez d'abord l'accès aux fichiers", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Autorisez l'accès au téléphone et aux fichiers audio", Toast.LENGTH_LONG).show()
                 ActivityCompat.requestPermissions(this, EXTRA_PERMISSIONS, 202)
                 return@setOnClickListener
             }
