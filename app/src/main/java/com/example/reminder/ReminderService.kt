@@ -29,8 +29,18 @@ class ReminderService : Service() {
     
     private val dayNames = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
+    // CORRECTION : relire l'intervalle à chaque tick
     private val tick = object : Runnable {
         override fun run() {
+            // Relire l'intervalle à chaque itération pour prendre en compte les changements
+            val minutes = prefs.getInt("interval", 1).coerceAtLeast(1)
+            val newIntervalMillis = minutes * 60_000L
+            
+            if (newIntervalMillis != intervalMillis) {
+                Log.d("ReminderService", "⏱️ Nouvel intervalle détecté : $minutes min")
+                intervalMillis = newIntervalMillis
+            }
+            
             check()
             handler.postDelayed(this, intervalMillis)
         }
@@ -52,7 +62,7 @@ class ReminderService : Service() {
         intervalMillis = minutes * 60_000L
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, intervalMillis)
-        Log.d("ReminderService", "⏱️ Intervalle : $minutes min")
+        Log.d("ReminderService", "⏱️ Intervalle initial : $minutes min")
         return START_STICKY
     }
 
